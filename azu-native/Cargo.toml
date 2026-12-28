@@ -1,0 +1,19 @@
+[package]
+name = "azu-native"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+eframe = "0.31"
+rfd = "0.15"
+image = { version = "0.25", default-features = false, features = ["png"] }
+resvg = "0.45"
+serde_json = { version = "1", features = ["preserve_order"] }
+flate2 = "1"
+ab_glyph = "0.2.33"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+serde = "1"
+ureq = { version = "2", features = ["json", "native-certs", "proxy-from-env"] }
+sha1 = "0.10"
+minisign-verify = "0.2"
+self-replace = "1"

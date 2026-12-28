@@ -1,0 +1,31 @@
+
+method
+    name null
+    returns null
+
+    body
+        maxstack 37
+        localcount 14
+        initscopedepth 10
+        maxscopedepth 11
+
+        code
+            getlocal0
+            pushscope
+            getlocal0
+            constructsuper 0
+            pushstring "{cls}"
+            coerce_s
+            setlocal 6
+            getlex QName(PackageNamespace("flash.system"),"ApplicationDomain")
+            getproperty QName(PackageNamespace("","4"),"currentDomain")
+            coerce QName(PackageNamespace("flash.system"),"ApplicationDomain")
+            setlocal 4
+            getlocal 4
+            getlocal 6
+            callproperty QName(PackageNamespace("","4"),"hasDefinition"), 1
+            iffalse InvalidClass
+            getlocal 4
+            getlocal 6
+            callproperty QName(PackageNamespace("","4"),"getDefinition"), 1
+            setlocal 5
