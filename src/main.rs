@@ -59,10 +59,6 @@ impl Tab {
 
 /// Un bloque de la barra con su título.
 fn group(ui: &mut egui::Ui, title: &str, content: impl FnOnce(&mut egui::Ui)) {
-    // solo se ve el bloque de la pestaña elegida; "Apply to" vale para todas
-    let shown = ui.data(|d| d.get_temp::<u8>(egui::Id::new("ribbon"))).unwrap_or(0);
-    let belongs = match title { "Type" | "Presets" => 0, "Generate" => 1, "Adjust" | "Swap" => 2, _ => shown };
-    if belongs != shown { return; }
     egui::Frame::group(ui.style()).fill(ui.visuals().faint_bg_color).corner_radius(10).inner_margin(8).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal_wrapped(|ui| {
@@ -85,6 +81,28 @@ fn pick(ui: &mut egui::Ui, picking: &mut Option<(Tool, Option<(usize, usize)>)>,
     if ui.selectable_label(on, tr(name)).clicked() { *picking = (!on).then_some((tool, None)); }
 }
 
+fn matches(name: &str, query: &str) -> bool { name.to_lowercase().contains(query.trim().to_lowercase().as_str()) }
+
+/// ComboBox con buscador arriba. Devuelve el índice elegido de `names`.
+fn search_combo(ui: &mut egui::Ui, combo: egui::ComboBox, id: &str, selected: String, names: &[&str], current: Option<usize>) -> Option<usize> {
+    let key = egui::Id::new(("search", id));
+    let mut picked = None;
+    // sin esto, el clic en el buscador cerraría la lista
+    combo.selected_text(selected).height(320.0).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show_ui(ui, |ui| {
+        let mut query = ui.data_mut(|d| d.get_temp::<String>(key)).unwrap_or_default();
+        ui.add(egui::TextEdit::singleline(&mut query).hint_text(tr("Search")).desired_width(150.0)).request_focus();
+        for (i, name) in names.iter().enumerate().filter(|n| matches(n.1, &query)) {
+            if ui.selectable_label(current == Some(i), *name).clicked() {
+                picked = Some(i);
+                ui.memory_mut(|m| m.close_popup());
+            }
+        }
+        if picked.is_some() { query.clear(); }
+        ui.data_mut(|d| d.insert_temp(key, query));
+    });
+    picked
+}
+
 struct App {
     tabs: Vec<Tab>,
     current: usize,
@@ -98,6 +116,8 @@ struct App {
     texture: Option<egui::TextureHandle>,
     shown: Vec<u32>,
     zoom: f32,
+    /// Ampliación con la que se rasteriza el SVG.
+    sharp: f32,
     outline: u32,
     svg: Option<String>,
     job: Option<std::sync::mpsc::Receiver<String>>,
@@ -114,6 +134,8 @@ struct App {
     scope: Scope,
     marked: Mask,
     gallery: Option<gallery::Gallery>,
+    /// Título de la ventana del sprite; None si está cerrada.
+    chosen: Option<String>,
     type_name: String,
     gamebanana: bool,
     frames: Vec<anim::Frame>,
@@ -135,7 +157,7 @@ impl Default for App {
     fn default() -> Self {
         Self { tabs: vec![Tab::new()], current: 0, selected: (0, 2), picking: None, tint: [78, 150, 171],
             intensity: 1.0, code: String::new(), status: String::new(), sprite: None, texture: None,
-            shown: vec![], zoom: 1.0, outline: 0, svg: None, job: None, pending: None, target: 32, armed: false, locked: [false; 6], sync: None, update: None, notice: String::new(), fit: false, glow: None, renaming: None, scope: Scope::Row, marked: [[false; 6]; 6], gallery: None, type_name: String::new(), gamebanana: false, frames: vec![], frame: 0, playing: false, fps: 8, ticked: 0.0, cache: vec![], zip: None, names: vec![], skip: Default::default(), preview: Default::default(), look: Default::default(), dev_code: String::new(), team: 0 }
+            shown: vec![], zoom: 1.0, sharp: 1.0, outline: 0, svg: None, job: None, pending: None, target: 32, armed: false, locked: [false; 6], sync: None, update: None, notice: String::new(), fit: false, glow: None, renaming: None, scope: Scope::Row, marked: [[false; 6]; 6], gallery: None, chosen: None, type_name: String::new(), gamebanana: false, frames: vec![], frame: 0, playing: false, fps: 8, ticked: 0.0, cache: vec![], zip: None, names: vec![], skip: Default::default(), preview: Default::default(), look: Default::default(), dev_code: String::new(), team: 0 }
     }
 }
 
@@ -193,6 +215,7 @@ impl App {
         self.shown.clear();
         self.renaming = None;
         self.gallery = None;
+        self.chosen = self.sprite.is_some().then(|| "Sprite".into());
         self.marked = Default::default();
     }
 
@@ -226,6 +249,7 @@ impl App {
         self.status.clear();
         self.playing = true;
         self.fit = true;
+        self.chosen = Some("Sprite".into());
         self.show_frame(0);
     }
 
@@ -362,7 +386,7 @@ impl App {
 
     fn load(&mut self, path: &std::path::Path) {
         match read_frame(path) {
-            Ok(f) => { self.frames.clear(); self.zip = None; self.frame = 0; self.svg = f.svg; self.sprite = Some(f.img); self.shown.clear(); self.status.clear(); self.fit = true }
+            Ok(f) => { self.frames.clear(); self.zip = None; self.frame = 0; self.svg = f.svg; self.sprite = Some(f.img); self.shown.clear(); self.status.clear(); self.fit = true; self.chosen = path.file_name().map(|n| n.to_string_lossy().into_owned()) }
             Err(e) => self.status = e,
         }
     }
@@ -380,12 +404,76 @@ impl App {
             // en SVG se cambian los colores del texto antes de rasterizar
             Some(text) => img = {
                 let over = self.zip.as_ref().and_then(|_| self.names.get(self.frame)).and_then(|n| self.preview.over.get(n));
-                svg::raster(&sprite::recolor_svg_over(text, &seed, &now, over)).ok()?
+                svg::raster_scaled(&sprite::recolor_svg_over(text, &seed, &now, over), self.sharp, self.sharp_limit()).ok()?
             },
             None => sprite::recolor(&mut img, &seed, &now),
         }
-        sprite::outline(&mut img, self.outline);
+        let grown = img.width() as f32 / self.sprite.as_ref()?.width() as f32;
+        sprite::outline(&mut img, (self.outline as f32 * grown).round() as u32);
         Some(img)
+    }
+
+    /// El sprite, la animación o el PreRender abierto, con paleta, contorno y brillo.
+    fn chosen_window(&mut self, ctx: &egui::Context) {
+        let (Some(name), Some(texture)) = (&self.chosen, &self.texture) else { return };
+        let Some(natural) = self.sprite.as_ref().map(|s| egui::vec2(s.width() as f32, s.height() as f32)) else { return };
+        // un vector puede crecer sin pixelarse; un PNG no
+        let most = if self.svg.is_some() { 4.0 } else { 1.0 };
+        let mut clicked = None;
+        let (mut open, zoom, fit, outline) = (true, &mut self.zoom, &mut self.fit, &mut self.outline);
+        let before = (*zoom, *outline);
+        egui::Window::new(name.as_str()).id(egui::Id::new("chosen-prerender")).open(&mut open)
+            .default_pos([620.0, 140.0]).default_size([420.0, 460.0])
+            .show(ctx, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.add(egui::Slider::new(zoom, 0.05..=4.0).text(tr("Zoom")));
+                    if ui.button(tr("Fit")).clicked() { *fit = true; }
+                    ui.end_row();
+                    ui.add(egui::Slider::new(outline, 0..=3).text(tr("Outline")));
+                });
+                ui.separator();
+                if *fit {
+                    let room = ui.available_size();
+                    *zoom = (room.x / natural.x).min(room.y / natural.y).clamp(0.05, most);
+                    *fit = false;
+                }
+                egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
+                    let image = ui.add(egui::Image::new((texture.id(), natural * *zoom)).sense(egui::Sense::click()));
+                    if let Some(at) = image.interact_pointer_pos().filter(|_| image.clicked()) {
+                        let at = (at - image.rect.min) / *zoom;
+                        clicked = Some((at.x.max(0.0) as u32, at.y.max(0.0) as u32));
+                    }
+                });
+            });
+        // la textura ya se pintó: otro fotograma para que tome el cambio
+        if before != (*zoom, *outline) { ctx.request_repaint(); }
+        if !open { self.chosen = None; }
+        if let Some((x, y)) = clicked { self.pick_from_sprite(x, y); ctx.request_repaint(); }
+    }
+
+    /// Las animaciones guardan una textura por cuadro: se les limita el tamaño.
+    fn sharp_limit(&self) -> f32 { if self.frames.len() > 1 { 1024.0 } else { 2048.0 } }
+
+    /// Clic en el sprite: selecciona en la cuadrícula el color de ese punto (coordenadas originales).
+    fn pick_from_sprite(&mut self, x: u32, y: u32) {
+        let Some(original) = &self.sprite else { return };
+        if x >= original.width() || y >= original.height() { return; }
+        let tab = &mut self.tabs[self.current];
+        let seed = tab.seed();
+        let [a, b] = sprite::markers(seed.len()).map(|now| match &self.svg {
+            Some(text) => svg::raster(&sprite::recolor_svg(text, &seed, &now, &[])).ok().and_then(|i| i.get_pixel_checked(x, y).map(|p| p.0)),
+            None => { let mut px = original.get_pixel(x, y).0; sprite::recolor(&mut px, &seed, &now); Some(px) }
+        });
+        let slot = a.zip(b).and_then(|(a, b)| sprite::slot_of(&a, &b));
+        match slot.and_then(|s| (0..36).filter(|i| !grid::is_extra(i / 6, i % 6)).nth(s)) {
+            Some(i) => {
+                self.selected = (i / 6, i % 6);
+                self.glow = Some(self.selected);
+                self.marked = Default::default();
+                self.status.clear();
+            }
+            None => self.status = "Ese punto no usa ningún color de la paleta".into(),
+        }
     }
 
     fn install_panel(&mut self, ui: &mut egui::Ui) {
@@ -415,9 +503,11 @@ impl App {
             if ui.checkbox(&mut self.gamebanana, tr("GameBanana build")).changed() { self.armed = false; }
             let root = self.root();
             let before = self.target;
-            egui::ComboBox::from_label(tr("Target")).selected_text(target).show_ui(ui, |ui| {
-                for &(n, name) in &targets { ui.selectable_value(&mut self.target, n, name); }
-            });
+            let names: Vec<&str> = targets.iter().map(|t| t.1).collect();
+            let current = targets.iter().position(|t| t.0 == self.target);
+            if let Some(i) = search_combo(ui, egui::ComboBox::from_label(tr("Target")), "target", target.to_string(), &names, current) {
+                self.target = targets[i].0;
+            }
             // al cambiar de destino hay que volver a confirmar
             if self.target != before { self.armed = false; }
             let used = pcode::installed(&root).iter().any(|i| i.1 == self.target);
@@ -439,7 +529,11 @@ impl App {
             });
             if pcode::dev_mode() { self.team_panel(ui); }
             ui.collapsing(tr("Installed"), |ui| {
-                for (name, _) in pcode::installed(&root) {
+                let key = egui::Id::new("search-installed");
+                let mut query = ui.data_mut(|d| d.get_temp::<String>(key)).unwrap_or_default();
+                ui.add(egui::TextEdit::singleline(&mut query).hint_text(tr("Search")));
+                ui.data_mut(|d| d.insert_temp(key, query.clone()));
+                for (name, _) in pcode::installed(&root).into_iter().filter(|i| matches(&i.0, &query)) {
                     ui.horizontal(|ui| {
                         ui.label(&name);
                         ui.menu_button(tr("Remove"), |ui| {
@@ -538,15 +632,23 @@ impl App {
         });
     }
 
+    /// Pestañas Paleta / Generar / Ajustar y sus bloques.
     fn toolbar(&mut self, ui: &mut egui::Ui) {
         let id = egui::Id::new("ribbon");
         let mut ribbon = ui.data(|d| d.get_temp::<u8>(id)).unwrap_or(0);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             for (i, name) in ["Palette", "Generate", "Adjust"].into_iter().enumerate() {
                 ui.selectable_value(&mut ribbon, i as u8, tr(name));
             }
         });
         ui.data_mut(|d| d.insert_temp(id, ribbon));
+        // Tipo, Preajustes, Generar, Daltonismo, Aplicar a, Ajustar, Intercambiar; None = en todas
+        for (block, tab) in [Some(0), Some(0), Some(1), None, None, Some(2), Some(2)].into_iter().enumerate() {
+            if tab.is_none_or(|t| t == ribbon) { ui.push_id(block, |ui| self.block(ui, block as u8)); }
+        }
+    }
+
+    fn block(&mut self, ui: &mut egui::Ui, id: u8) {
         let (sel, k, locked) = (self.selected, f64::from(self.intensity), self.locked);
         let tint = u32::from_be_bytes([0, self.tint[0], self.tint[1], self.tint[2]]);
         let at = (self.scope, sel, self.marked, locked);
@@ -554,94 +656,105 @@ impl App {
         let (type_name, status) = (&mut self.type_name, &mut self.status);
         let (tab, picking) = (&mut self.tabs[self.current], &mut self.picking);
         let (color, shading) = (&mut self.tint, &mut self.intensity);
-
-        // fila 1: de dónde sale la paleta
-        ui.vertical(|ui| {
-            group(ui, "Type", |ui| {
-                let selected = tab.custom.as_ref().map_or_else(|| tr(KINDS[tab.kind]), |c| c.name.clone());
-                egui::ComboBox::from_id_salt("kind").selected_text(selected).show_ui(ui, |ui| {
-                    for (i, n) in KINDS.iter().enumerate() {
-                        if ui.selectable_label(tab.custom.is_none() && tab.kind == i, tr(n)).clicked() {
-                            tab.kind = i;
-                            tab.custom = None;
-                        }
-                    }
-                    let folder = spritetypes::dir();
-                    for name in spritetypes::list(&folder) {
-                        if ui.selectable_label(tab.custom.as_ref().is_some_and(|c| c.name == name), &name).clicked() {
-                            match spritetypes::load(&folder, &name) {
-                                Ok(h) => tab.custom = Some(Custom { name, seed: sprite::flat(&h), h }),
-                                Err(e) => *status = e,
+        match id {
+            0 => {
+                group(ui, "Type", |ui| {
+                    let selected = tab.custom.as_ref().map_or_else(|| tr(KINDS[tab.kind]), |c| c.name.clone());
+                    egui::ComboBox::from_id_salt("kind").selected_text(selected).show_ui(ui, |ui| {
+                        for (i, n) in KINDS.iter().enumerate() {
+                            if ui.selectable_label(tab.custom.is_none() && tab.kind == i, tr(n)).clicked() {
+                                tab.kind = i;
+                                tab.custom = None;
                             }
                         }
-                    }
-                });
-                ui.add(egui::TextEdit::singleline(type_name).hint_text(tr("Nombre")).desired_width(90.0));
-                if ui.button(tr("Save as type")).clicked() {
-                    *status = spritetypes::save(&spritetypes::dir(), type_name, tab.history())
-                        .map_or_else(|e| e, |n| format!("SpriteType guardado: {n}"));
-                }
-            });
-            let h = tab.history();
-            group(ui, "Presets", |ui| {
-                for (title, list) in [("Game Schemes", GAME), ("Org Colors", ORG)] {
-                    egui::ComboBox::from_id_salt(title).selected_text(tr(title)).show_ui(ui, |ui| {
-                        for (name, code) in list {
-                            if ui.selectable_label(false, *name).clicked() {
-                                if let Some(colors) = az1::decode(code) {
-                                    // el preset también respeta el alcance
-                                    let mut full = h.clone();
-                                    schemes::apply_scheme(&mut full, code);
-                                    if at.0 == Scope::All && locked == [false; 6] { *h = full; }
-                                    else if !colors.is_empty() {
-                                        h.edit(|r, c, rgb| {
-                                            let inside = !locked[r] && match at.0 {
-                                                Scope::Selected => at.2[r][c] || (r, c) == sel,
-                                                Scope::Row => r == sel.0,
-                                                Scope::All => true,
-                                            };
-                                            if inside { full.now[r][c].unwrap_or(rgb) } else { rgb }
-                                        });
-                                    }
+                        let folder = spritetypes::dir();
+                        for name in spritetypes::list(&folder) {
+                            if ui.selectable_label(tab.custom.as_ref().is_some_and(|c| c.name == name), &name).clicked() {
+                                match spritetypes::load(&folder, &name) {
+                                    Ok(h) => tab.custom = Some(Custom { name, seed: sprite::flat(&h), h }),
+                                    Err(e) => *status = e,
                                 }
                             }
                         }
                     });
-                }
-            });
-            group(ui, "Generate", |ui| {
-                run(ui, h, at, &[("Randomise", Tool::Randomise(k)), ("Auto Shade", Tool::AutoShade(k))]);
-                pick(ui, picking, "Gradient", Tool::Gradient);
-                ui.add(egui::Slider::new(shading, 0.0..=2.0).text(tr("Shading")));
-            });
-        });
-        // fila 2: retoques sobre la paleta actual
-        ui.vertical(|ui| {
-            ui.menu_button(tr("Colour blindness"), |ui| {
-                for (mode, name) in cvd::MODES.iter().enumerate() {
-                    if ui.button(tr(name)).clicked() {
-                        tab.history().edit(|r, _, rgb| if locked[r] { rgb } else { cvd::correct(rgb, mode) });
-                        ui.close_menu();
+                    ui.add(egui::TextEdit::singleline(type_name).hint_text(tr("Nombre")).desired_width(90.0));
+                    if ui.button(tr("Save as type")).clicked() {
+                        *status = spritetypes::save(&spritetypes::dir(), type_name, tab.history())
+                            .map_or_else(|e| e, |n| format!("SpriteType guardado: {n}"));
                     }
-                }
-            });
-            let h = tab.history();
-            group(ui, "Apply to", |ui| {
-                for (value, name) in [(Scope::Selected, "Selected"), (Scope::Row, "Row"), (Scope::All, "All")] {
-                    ui.selectable_value(scope, value, tr(name));
-                }
-            });
-            group(ui, "Adjust", |ui| {
-                run(ui, h, at, &[("Hue −", Tool::Hue(-15.0)), ("Hue +", Tool::Hue(15.0)),
-                    ("Bright −", Tool::Bright(-18.0 * k)), ("Bright +", Tool::Bright(18.0 * k)),
-                    ("Grey", Tool::GreyCol), ("Grey All", Tool::GreyAll), ("Invert", Tool::Invert), ("Tint", Tool::Tint(tint))]);
-                ui.color_edit_button_srgb(color);
-            });
-            group(ui, "Swap", |ui| {
-                pick(ui, picking, "Rows", Tool::SwapRow);
-                pick(ui, picking, "Cells", Tool::SwapCell);
-            });
-        });
+                });
+            }
+            1 => {
+                let h = tab.history();
+                group(ui, "Presets", |ui| {
+                    for (title, list) in [("Game Schemes", GAME), ("Org Colors", ORG)] {
+                        let names: Vec<&str> = list.iter().map(|p| p.0).collect();
+                        if let Some(i) = search_combo(ui, egui::ComboBox::from_id_salt(title), title, tr(title), &names, None) {
+                            let code = list[i].1;
+                            if let Some(colors) = az1::decode(code) {
+                                // el preset también respeta el alcance
+                                let mut full = h.clone();
+                                schemes::apply_scheme(&mut full, code);
+                                if at.0 == Scope::All && locked == [false; 6] { *h = full; }
+                                else if !colors.is_empty() {
+                                    h.edit(|r, c, rgb| {
+                                        let inside = !locked[r] && match at.0 {
+                                            Scope::Selected => at.2[r][c] || (r, c) == sel,
+                                            Scope::Row => r == sel.0,
+                                            Scope::All => true,
+                                        };
+                                        if inside { full.now[r][c].unwrap_or(rgb) } else { rgb }
+                                    });
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+            2 => {
+                let h = tab.history();
+                group(ui, "Generate", |ui| {
+                    run(ui, h, at, &[("Randomise", Tool::Randomise(k)), ("Auto Shade", Tool::AutoShade(k))]);
+                    pick(ui, picking, "Gradient", Tool::Gradient);
+                    // en su propia línea: el slider no se parte y ensancharía el panel
+                    ui.end_row();
+                    ui.add(egui::Slider::new(shading, 0.0..=2.0).text(tr("Shading")));
+                });
+            }
+            3 => {
+                ui.menu_button(tr("Colour blindness"), |ui| {
+                    for (mode, name) in cvd::MODES.iter().enumerate() {
+                        if ui.button(tr(name)).clicked() {
+                            tab.history().edit(|r, _, rgb| if locked[r] { rgb } else { cvd::correct(rgb, mode) });
+                            ui.close_menu();
+                        }
+                    }
+                });
+            }
+            4 => {
+                group(ui, "Apply to", |ui| {
+                    for (value, name) in [(Scope::Selected, "Selected"), (Scope::Row, "Row"), (Scope::All, "All")] {
+                        ui.selectable_value(scope, value, tr(name));
+                    }
+                });
+            }
+            5 => {
+                let h = tab.history();
+                group(ui, "Adjust", |ui| {
+                    run(ui, h, at, &[("Hue −", Tool::Hue(-15.0)), ("Hue +", Tool::Hue(15.0)),
+                        ("Bright −", Tool::Bright(-18.0 * k)), ("Bright +", Tool::Bright(18.0 * k)),
+                        ("Sat −", Tool::Sat(-15.0 * k)), ("Sat +", Tool::Sat(15.0 * k)),
+                        ("Grey", Tool::GreyCol), ("Invert", Tool::Invert), ("Tint", Tool::Tint(tint))]);
+                    ui.color_edit_button_srgb(color);
+                });
+            }
+            _ => {
+                group(ui, "Swap", |ui| {
+                    pick(ui, picking, "Rows", Tool::SwapRow);
+                    pick(ui, picking, "Cells", Tool::SwapCell);
+                });
+            }
+        }
     }
 
     fn grid(&mut self, ui: &mut egui::Ui) {
@@ -817,11 +930,8 @@ impl App {
                     }
                 }
             }
-            if ui.button(tr("Clear")).clicked() { self.sprite = None; self.svg = None; self.texture = None; self.frames.clear(); self.zip = None; self.frame = 0; self.shown.clear(); }
+            if ui.button(tr("Clear")).clicked() { self.sprite = None; self.svg = None; self.texture = None; self.frames.clear(); self.zip = None; self.frame = 0; self.shown.clear(); self.chosen = None; }
         });
-        ui.add(egui::Slider::new(&mut self.zoom, 0.05..=4.0).text(tr("Zoom")));
-        if ui.button(tr("Fit")).clicked() { self.fit = true; }
-        ui.add(egui::Slider::new(&mut self.outline, 0..=3).text(tr("Outline")));
 
         if self.frames.len() > 1 {
             ui.horizontal(|ui| {
@@ -855,6 +965,11 @@ impl App {
         let slot = self.glow.filter(|&(r, c)| !grid::is_extra(r, c))
             .map(|(r, c)| (0..r * 6 + c).filter(|i| !grid::is_extra(i / 6, i % 6)).count());
         key.push(slot.map_or(0, |i| i as u32 + 1));
+        // en pasos de 0,5 para no volver a rasterizar con cada movimiento del zoom
+        self.sharp = if self.playing && self.frames.len() > 1 { 1.0 } else {
+            (self.zoom * ui.ctx().pixels_per_point() * 2.0).ceil().clamp(2.0, 16.0) / 2.0
+        };
+        key.push(self.sharp.to_bits());
         // cada cuadro se pinta una vez; cualquier cambio de paleta vacía la caché
         if key != self.shown { self.cache.clear(); self.shown = key; }
         let at = if self.frames.is_empty() { 0 } else { self.frame };
@@ -863,12 +978,12 @@ impl App {
             if let Some(mut img) = self.rendered() {
                 // el brillo es solo de la vista previa: no sale en Copy PNG
                 if let Some(i) = slot {
-                    let color = sprite::flat(self.tabs[self.current].history())[i];
+                    let color = sprite::contrast(sprite::flat(self.tabs[self.current].history())[i]);
                     if let Some(other) = self.paint(Some(i)) { sprite::glow(&mut img, &other, color); }
                 }
                 let size = [img.width() as usize, img.height() as usize];
                 let pixels = egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw());
-                self.cache[at] = Some(ui.ctx().load_texture(format!("sprite{at}"), pixels, egui::TextureOptions::NEAREST));
+                self.cache[at] = Some(ui.ctx().load_texture(format!("sprite{at}"), pixels, egui::TextureOptions::LINEAR));
             }
         }
         self.texture = self.sprite.as_ref().and(self.cache[at].clone());
@@ -884,17 +999,11 @@ impl App {
                 ui.ctx().request_repaint();
             }
         }
-        if let (true, Some(t)) = (self.fit, &self.texture) {
-            let (room, size) = (ui.available_size(), t.size_vec2());
-            self.zoom = (room.x / size.x).min(room.y / size.y).clamp(0.05, 1.0);
-            self.fit = false;
+        if self.sprite.is_none() {
+            ui.label(tr("Drop a PNG or SVG here"));
+        } else if self.chosen.is_none() && ui.button(tr("Show sprite")).clicked() {
+            self.chosen = Some("Sprite".into());
         }
-        egui::ScrollArea::both().show(ui, |ui| match &self.texture {
-            Some(t) => {
-                ui.add(egui::Image::new((t.id(), t.size_vec2() * self.zoom)));
-            }
-            None => { ui.label(tr("Drop a PNG or SVG here")); }
-        });
     }
 }
 
@@ -936,12 +1045,13 @@ impl eframe::App for App {
         if let Some(mut gallery) = self.gallery.take() {
             let same = gallery.folder == prerenders::dir(self.tabs[self.current].kind);
             if same {
-                let (open, picked) = gallery.show(ctx);
+                let tab = &mut self.tabs[self.current];
+                let (seed, now) = (tab.seed(), sprite::flat(tab.history()));
+                let (open, picked) = gallery.show(ctx, &seed, &now);
                 if open { self.gallery = Some(gallery); }
                 if let Some(path) = picked { self.load(&path); }
             }
         }
-        self.look.paint(ctx);
         egui::TopBottomPanel::top("top").show(ctx, |ui| { ui.add_space(4.0); self.header(ui); ui.add_space(4.0); });
         egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
             ui.horizontal(|ui| {
@@ -952,7 +1062,6 @@ impl eframe::App for App {
             });
         });
         egui::SidePanel::left("picker").default_width(250.0).show(ctx, |ui| {
-            fx::rise(ui, 0.16);
             let id = egui::Id::new("section");
             let mut section = ui.data(|d| d.get_temp::<u8>(id)).unwrap_or(0);
             ui.add_space(4.0);
@@ -970,13 +1079,20 @@ impl eframe::App for App {
                 _ => self.settings(ui),
             });
         });
-        egui::SidePanel::right("sprite").default_width(360.0).show(ctx, |ui| { fx::rise(ui, 0.32); self.sprite_panel(ui) });
+        egui::SidePanel::right("sprite").default_width(360.0).width_range(300.0..=380.0).show(ctx, |ui| {
+            egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+                self.sprite_panel(ui);
+                ui.separator();
+                let before = sprite::flat(self.tabs[self.current].history());
+                self.toolbar(ui);
+                // el sprite ya se pintó: otro fotograma para que tome el cambio
+                if sprite::flat(self.tabs[self.current].history()) != before { ui.ctx().request_repaint(); }
+            });
+        });
         egui::CentralPanel::default().show(ctx, |ui| {
-            fx::rise(ui, 0.25);
-            self.toolbar(ui);
-            ui.separator();
             egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| self.grid(ui));
         });
+        self.chosen_window(ctx);
     }
 }
 

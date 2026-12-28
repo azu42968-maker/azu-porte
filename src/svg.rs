@@ -1,10 +1,13 @@
 use resvg::{tiny_skia, usvg};
 
 /// Dibuja el SVG a su tamaño natural (máximo 4096 px por lado).
-pub fn raster(text: &str) -> Result<image::RgbaImage, String> {
+pub fn raster(text: &str) -> Result<image::RgbaImage, String> { raster_scaled(text, 1.0, 4096.0) }
+
+/// Igual, ampliado `scale` veces sin pasar de `limit` px por lado: el vector se ve nítido.
+pub fn raster_scaled(text: &str, scale: f32, limit: f32) -> Result<image::RgbaImage, String> {
     let tree = usvg::Tree::from_str(text, &usvg::Options::default()).map_err(|e| e.to_string())?;
     let size = tree.size();
-    let k = (4096.0 / size.width().max(size.height())).min(1.0);
+    let k = (limit / size.width().max(size.height())).min(scale);
     let (w, h) = ((size.width() * k).ceil() as u32, (size.height() * k).ceil() as u32);
     let mut pixmap = tiny_skia::Pixmap::new(w, h).ok_or("SVG vacío")?;
     resvg::render(&tree, tiny_skia::Transform::from_scale(k, k), &mut pixmap.as_mut());

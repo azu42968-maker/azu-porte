@@ -20,10 +20,12 @@ pub fn wcolor(h: &History) -> String {
 }
 
 const B64: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+#[cfg(test)]
 const SHARE: &str = "https://talafhah1.github.io/ColourGuyElfOnline/";
 /// Posición de cada color dentro del array de 35 del pcode.
 const SLOTS: std::ops::Range<usize> = 1..35;
 
+#[cfg(test)]
 /// Mismo enlace que la app en Python: base64 de los 180 caracteres hex.
 pub fn share_link(h: &History) -> String {
     let hex: String = crate::sprite::flat(h).iter().map(|c| format!("{c:06X}")).collect();

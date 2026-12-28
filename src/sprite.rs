@@ -3,6 +3,18 @@ use crate::grid::History;
 /// Sustituye cada color de referencia (Bifrost) por el de la paleta.
 /// Misma regla que app.js: distancia <= 30 y el 2.º al menos el doble (en distancia²).
 pub fn recolor(rgba: &mut [u8], seed: &[u32], now: &[u32]) {
+    swap(rgba, seed, now, 900, 2.0);
+}
+
+/// Un color exacto de SVG o SWF. En el tipo Color la regla es estricta, como en app.js
+/// (distancia <= 4, margen 1.6): con 30 la piel se confundía con Cloth.
+pub fn recolor_vector(rgba: &mut [u8], seed: &[u32], now: &[u32]) {
+    static COLOR: std::sync::LazyLock<Vec<u32>> = std::sync::LazyLock::new(|| flat(&History::from_code(crate::palettes::SEEDS[0].1)));
+    let (max, margin) = if seed == COLOR.as_slice() { (16, 1.6) } else { (900, 2.0) };
+    swap(rgba, seed, now, max, margin);
+}
+
+fn swap(rgba: &mut [u8], seed: &[u32], now: &[u32], max: i32, margin: f64) {
     let dist = |a: &[u8], c: u32| -> i32 {
         [16, 8, 0].iter().zip(a).map(|(s, v)| (*v as i32 - ((c >> s) & 0xFF) as i32).pow(2)).sum()
     };
@@ -14,7 +26,7 @@ pub fn recolor(rgba: &mut [u8], seed: &[u32], now: &[u32]) {
             if d < first { second = first; first = d; best = i; }
             else if d < second { second = d; }
         }
-        if first <= 900 && second >= first.saturating_mul(2) {
+        if first <= max && f64::from(second) >= f64::from(first) * margin {
             px[..3].copy_from_slice(&now[best].to_be_bytes()[1..]);
         }
     }
@@ -38,7 +50,7 @@ pub fn recolor_svg(svg: &str, seed: &[u32], now: &[u32], skin: &[u32]) -> String
             Some(c) if !skin.contains(&c) => {
                 let [_, r, g, b] = c.to_be_bytes();
                 let mut px = [r, g, b, 255];
-                recolor(&mut px, seed, now);
+                recolor_vector(&mut px, seed, now);
                 out += &format!("{:02X}{:02X}{:02X}", px[0], px[1], px[2]);
                 out += &part[6..];
             }
@@ -68,6 +80,23 @@ pub fn recolor_svg_over(svg: &str, seed: &[u32], now: &[u32], over: Option<&std:
     out
 }
 
+/// Tono opuesto y muy vivo; los grises no tienen opuesto y usan magenta.
+pub fn contrast(color: u32) -> u32 {
+    let (h, s, _) = crate::color::to_hsv(color);
+    if s < 0.15 { 0xFF00FF } else { crate::color::from_hsv((h + 180.0) % 360.0, 1.0, 1.0) }
+}
+
+/// Qué referencia usa el color de un píxel. `a` y `b` son ese píxel pintado con `markers`.
+pub fn slot_of(a: &[u8], b: &[u8]) -> Option<usize> {
+    let marked = a[3] > 16 && i32::from(b[1]) - i32::from(a[1]) > 100 && i32::from(a[2]) - i32::from(b[2]) > 100;
+    marked.then(|| (f32::from(a[0]).max(10.0) - 10.0) / 6.0).map(|i| i.round() as usize)
+}
+
+/// Dos paletas falsas que solo difieren en verde y azul; el rojo lleva el número de referencia.
+pub fn markers(n: usize) -> [Vec<u32>; 2] {
+    [0x00_00FF, 0x00_FF00].map(|base| (0..n as u32).map(|i| ((10 + i * 6) << 16) | base).collect())
+}
+
 /// Halo alrededor de los píxeles que cambian entre `img` y `other`.
 pub fn glow(img: &mut image::RgbaImage, other: &image::RgbaImage, color: u32) {
     let (w, h) = (img.width() as usize, img.height() as usize);
@@ -87,8 +116,7 @@ pub fn glow(img: &mut image::RgbaImage, other: &image::RgbaImage, color: u32) {
             }
         }
     }
-    // el color aclarado, para que se note sobre sí mismo
-    let light = [16, 8, 0].map(|s| { let v = ((color >> s) & 0xFF) as f32; v + (255.0 - v) * 0.45 });
+    let light = [16, 8, 0].map(|s| ((color >> s) & 0xFF) as f32);
     for ((px, &inside), &amount) in img.pixels_mut().zip(&mask).zip(&halo) {
         let k = (amount * 3.0).min(0.95);
         if inside || k <= 0.01 { continue; }
@@ -131,6 +159,32 @@ mod tests {
         let mut px = [r, g, b, 255, 0, 0, 0, 255, r, g, b, 0];
         recolor(&mut px, &seed, &now);
         assert_eq!(px, [0x10, 0x20, 0x30, 255, 0, 0, 0, 255, r, g, b, 0]);
+    }
+    #[test]
+    fn color_type_leaves_skin_alone() {
+        let seed = flat(&History::from_code(crate::palettes::SEEDS[0].1));
+        let now = vec![0x102030; seed.len()];
+        // un tono a distancia 10 de cada referencia: antes se recoloreaba
+        for &c in &seed {
+            let near = c ^ 0x0A;
+            if seed.iter().any(|&o| o == near) { continue; }
+            let svg = format!("fill=\"#{near:06X}\"");
+            assert_eq!(recolor_svg(&svg, &seed, &now, &[]), svg);
+            assert_eq!(recolor_svg(&format!("#{c:06X}"), &seed, &now, &[]), "#102030");
+        }
+    }
+    #[test]
+    fn contrast_differs_and_markers_identify_the_slot() {
+        assert_eq!(contrast(0xFF0000), 0x00FFFF);
+        assert_eq!(contrast(0x808080), 0xFF00FF);
+        let seed = [0x112233, 0xAABBCC, 0xE3FF8B];
+        let [a, b] = markers(seed.len()).map(|now| {
+            let mut px = [0xE3, 0xFF, 0x8B, 255];
+            recolor(&mut px, &seed, &now);
+            px
+        });
+        assert_eq!(slot_of(&a, &b), Some(2));
+        assert_eq!(slot_of(&[5, 5, 5, 255], &[5, 5, 5, 255]), None);
     }
     #[test]
     fn glow_surrounds_only_the_chosen_pixels() {

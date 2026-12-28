@@ -2,7 +2,10 @@
 use crate::grid::History;
 
 #[derive(Clone, Copy)]
-pub enum Tool { Randomise(f64), Invert, Hue(f64), Bright(f64), GreyCol, GreyAll, Tint(u32), AutoShade(f64), SwapRow, SwapCell, Gradient }
+pub enum Tool { Randomise(f64), Invert, Hue(f64), Bright(f64), Sat(f64), GreyCol,
+    /// Sin botón (es Grey con alcance All); solo lo usa la prueba contra app.js.
+    #[cfg_attr(not(test), allow(dead_code))]
+    GreyAll, Tint(u32), AutoShade(f64), SwapRow, SwapCell, Gradient }
 
 // Columnas: VL, Lt, Base, Dk, VD, Acc
 const SHADE: [i32; 6] = [2, 1, 0, -1, -2, 3];
@@ -131,6 +134,11 @@ fn apply_with(h: &mut History, tool: Tool, (sr, sc): (usize, usize), (or, oc): (
             let (hue, s, v) = hsv(old[sr][c].unwrap_or(0));
             next[sr][c] = Some(join(rgb(hue, s, (v + d * 2.55).clamp(0.0, 255.0))));
         },
+        // los grises no tienen tono: subirles la saturación los volvería rojos
+        Tool::Sat(d) => for c in exists(sr) {
+            let (hue, s, v) = hsv(old[sr][c].unwrap_or(0));
+            if s > 0.0 { next[sr][c] = Some(join(rgb(hue, s + d * 2.55, v))); }
+        },
         Tool::Tint(t) => for c in exists(sr) {
             let (s, v) = band(c, TINT_SAT[c], hsv(old[sr][c].unwrap_or(0)).2);
             next[sr][c] = Some(join(rgb(hsv(t).0, s, v)));
@@ -226,10 +234,18 @@ pub fn apply_scoped(h: &mut History, tool: Tool, scope: Scope, sel: (usize, usiz
 mod scope {
     use super::*;
     #[test]
+    fn saturation_moves_colors_but_not_greys() {
+        let mut h = History::default();
+        h.set(1, 0, 0x804040);
+        h.set(1, 1, 0x808080);
+        apply(&mut h, Tool::Sat(100.0), (1, 0), (1, 0));
+        assert_eq!([h.now[1][0], h.now[1][1]], [Some(0x800000), Some(0x808080)]);
+    }
+    #[test]
     fn each_tool_stays_inside_its_scope() {
         let mut marked = [[false; 6]; 6];
         marked[3][1] = true;
-        for tool in [Tool::Randomise(1.0), Tool::AutoShade(1.0), Tool::Hue(15.0), Tool::Bright(-18.0),
+        for tool in [Tool::Randomise(1.0), Tool::AutoShade(1.0), Tool::Hue(15.0), Tool::Bright(-18.0), Tool::Sat(-15.0),
             Tool::GreyCol, Tool::Tint(0x4E96AB), Tool::Invert] {
             for scope in [Scope::Selected, Scope::Row, Scope::All] {
                 let start = History::default();

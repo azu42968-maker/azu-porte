@@ -44,12 +44,12 @@ Selected|Selección
 Row|Fila
 All|Todo
 Adjust|Ajustar
+Show sprite|Ver sprite
 Hue −|Tono −
 Hue +|Tono +
 Bright −|Brillo −
 Bright +|Brillo +
 Grey|Gris
-Grey All|Todo gris
 Invert|Invertir
 Tint|Teñir
 Swap|Intercambiar

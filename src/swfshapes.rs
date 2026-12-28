@@ -313,6 +313,7 @@ pub fn svgs(bytes: &[u8]) -> Res<Vec<(String, Vec<u8>)>> {
     Ok(out)
 }
 
+#[cfg(test)]
 /// El mismo SWF con los colores de la paleta cambiados; las shapes en `skip` no se tocan.
 pub fn recolor(bytes: &[u8], seed: &[u32], now: &[u32], skip: &HashSet<String>) -> Res<Vec<u8>> {
     recolor_over(bytes, seed, now, skip, &Default::default())
@@ -330,7 +331,7 @@ pub fn recolor_over(bytes: &[u8], seed: &[u32], now: &[u32], skip: &HashSet<Stri
             let mut pixel = [body[at], body[at + 1], body[at + 2], 255];
             match over.get(&name(id)).and_then(|m| m.get(&u32::from_be_bytes([0, pixel[0], pixel[1], pixel[2]]))) {
                 Some(new) => pixel[..3].copy_from_slice(&new.to_be_bytes()[1..]),
-                None => crate::sprite::recolor(&mut pixel, seed, now),
+                None => crate::sprite::recolor_vector(&mut pixel, seed, now),
             }
             body[at..at + 3].copy_from_slice(&pixel[..3]);
         }
