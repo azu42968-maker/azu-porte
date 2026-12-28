@@ -91,12 +91,15 @@ fn search_combo(ui: &mut egui::Ui, combo: egui::ComboBox, id: &str, selected: St
     combo.selected_text(selected).height(320.0).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show_ui(ui, |ui| {
         let mut query = ui.data_mut(|d| d.get_temp::<String>(key)).unwrap_or_default();
         ui.add(egui::TextEdit::singleline(&mut query).hint_text(tr("Search")).desired_width(150.0)).request_focus();
-        for (i, name) in names.iter().enumerate().filter(|n| matches(n.1, &query)) {
-            if ui.selectable_label(current == Some(i), *name).clicked() {
-                picked = Some(i);
-                ui.memory_mut(|m| m.close_popup());
+        // altura fija: si no, al filtrar la lista se encoge y ya no vuelve a crecer
+        egui::ScrollArea::vertical().min_scrolled_height(260.0).max_height(260.0).auto_shrink([false, false]).show(ui, |ui| {
+            for (i, name) in names.iter().enumerate().filter(|n| matches(n.1, &query)) {
+                if ui.selectable_label(current == Some(i), *name).clicked() {
+                    picked = Some(i);
+                    ui.memory_mut(|m| m.close_popup());
+                }
             }
-        }
+        });
         if picked.is_some() { query.clear(); }
         ui.data_mut(|d| d.insert_temp(key, query));
     });
@@ -121,9 +124,7 @@ struct App {
     outline: u32,
     svg: Option<String>,
     job: Option<std::sync::mpsc::Receiver<String>>,
-    pending: Option<(std::path::PathBuf, std::path::PathBuf)>,
     target: u64,
-    armed: bool,
     locked: [bool; 6],
     sync: Option<std::sync::mpsc::Receiver<String>>,
     update: Option<std::sync::mpsc::Receiver<String>>,
@@ -157,7 +158,7 @@ impl Default for App {
     fn default() -> Self {
         Self { tabs: vec![Tab::new()], current: 0, selected: (0, 2), picking: None, tint: [78, 150, 171],
             intensity: 1.0, code: String::new(), status: String::new(), sprite: None, texture: None,
-            shown: vec![], zoom: 1.0, sharp: 1.0, outline: 0, svg: None, job: None, pending: None, target: 32, armed: false, locked: [false; 6], sync: None, update: None, notice: String::new(), fit: false, glow: None, renaming: None, scope: Scope::Row, marked: [[false; 6]; 6], gallery: None, chosen: None, type_name: String::new(), gamebanana: false, frames: vec![], frame: 0, playing: false, fps: 8, ticked: 0.0, cache: vec![], zip: None, names: vec![], skip: Default::default(), preview: Default::default(), look: Default::default(), dev_code: String::new(), team: 0 }
+            shown: vec![], zoom: 1.0, sharp: 1.0, outline: 0, svg: None, job: None, target: 32, locked: [false; 6], sync: None, update: None, notice: String::new(), fit: false, glow: None, renaming: None, scope: Scope::Row, marked: [[false; 6]; 6], gallery: None, chosen: None, type_name: String::new(), gamebanana: false, frames: vec![], frame: 0, playing: false, fps: 8, ticked: 0.0, cache: vec![], zip: None, names: vec![], skip: Default::default(), preview: Default::default(), look: Default::default(), dev_code: String::new(), team: 0 }
     }
 }
 
@@ -488,41 +489,21 @@ impl App {
                 Err(_) => { ui.spinner(); ui.ctx().request_repaint_after(std::time::Duration::from_millis(200)); return; }
             }
         }
-        if let Some((dir, file)) = self.pending.clone() {
-            ui.label(format!("{} → {}", file.display(), dir.display()));
-            ui.horizontal(|ui| {
-                if ui.button(tr("Confirm")).clicked() {
-                    self.status = installer::install_file(&dir, &pcode::data_root(), &file).map_or_else(|e| e, |_| "Instalado".into());
-                    self.pending = None;
-                }
-                if ui.button(tr("Cancel")).clicked() { self.pending = None; }
-            });
-        } else {
             let targets = pcode::targets(pcode::dev_mode());
             let target = targets.iter().find(|t| t.0 == self.target).map_or("", |t| t.1);
-            if ui.checkbox(&mut self.gamebanana, tr("GameBanana build")).changed() { self.armed = false; }
+            ui.checkbox(&mut self.gamebanana, tr("GameBanana build"));
             let root = self.root();
-            let before = self.target;
             let names: Vec<&str> = targets.iter().map(|t| t.1).collect();
             let current = targets.iter().position(|t| t.0 == self.target);
             if let Some(i) = search_combo(ui, egui::ComboBox::from_label(tr("Target")), "target", target.to_string(), &names, current) {
                 self.target = targets[i].0;
             }
-            // al cambiar de destino hay que volver a confirmar
-            if self.target != before { self.armed = false; }
             let used = pcode::installed(&root).iter().any(|i| i.1 == self.target);
             if used { ui.colored_label(ui.visuals().warn_fg_color, tr("This slot already has a color and will be replaced")); }
-            let label = match (self.armed, used) {
-                (false, _) => "Install palette",
-                (true, false) => "Confirm install",
-                (true, true) => "Confirm replace",
-            };
-            if ui.button(tr(label)).clicked() {
-                if self.armed {
-                    let palette = Box::new(self.tabs[self.current].palettes[0].clone());
-                    self.run_change(installer::Change::Add(palette, self.target));
-                }
-                self.armed = !self.armed;
+            // un clic: instala la paleta de la pestaña que se está viendo
+            if ui.button(tr(if used { "Replace color" } else { "Install palette" })).clicked() {
+                let palette = Box::new(self.tabs[self.current].palettes[0].clone());
+                self.run_change(installer::Change::Add(palette, self.target));
             }
             ui.menu_button(tr("Update Color Values"), |ui| {
                 if ui.button(tr("Confirm")).clicked() { self.run_change(installer::Change::Update); ui.close_menu(); }
@@ -558,17 +539,10 @@ impl App {
                     });
                     return;
                 }
-                if ui.button(tr("Install pcode")).clicked() {
-                    match (rfd::FileDialog::new().add_filter("pcode", &["pcode"]).pick_file(), game_dir()) {
-                        (Some(file), Some(dir)) => self.pending = Some((dir, file)),
-                        _ => self.status = "Instalación cancelada".into(),
-                    }
-                }
                 if ui.button(tr("Restore backup")).clicked() {
                     if let Some(g) = game_dir() { self.status = installer::restore(&g, &pcode::data_root()).map_or_else(|e| e, String::from); }
                 }
             });
-        }
     }
 
     /// Carpeta de las listas según el modo.

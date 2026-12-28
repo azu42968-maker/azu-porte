@@ -2,7 +2,7 @@
 use crate::abc::{self, Res, Swf, CLASS};
 use crate::discover::{self, team_slots};
 use crate::grid::History;
-use crate::pcode::{self, TARGETS};
+use crate::pcode;
 use serde_json::{json, Map, Value};
 use sha1::{Digest, Sha1};
 use std::path::{Path, PathBuf};
@@ -155,7 +155,8 @@ fn apply_to(game: &Path, target: &Path, root: &Path, change: Change) -> Res<()> 
 
     match change {
         Change::Add(history, pushbyte) => {
-            let name = TARGETS.iter().find(|t| t.0 == pushbyte).ok_or("Destino no permitido")?.1;
+            // los mismos destinos que muestra la lista (con modo developer, todos)
+            let name = pcode::targets(pcode::dev_mode()).into_iter().find(|t| t.0 == pushbyte).ok_or("Destino no permitido")?.1;
             normal.retain(|_, e| e["pushbyte"].as_u64() != Some(pushbyte));
             insert_free(&mut normal, name, json!({ "colors": pcode::colors(&history).to_vec(), "pushbyte": pushbyte }));
         }
@@ -175,14 +176,6 @@ fn apply_to(game: &Path, target: &Path, root: &Path, change: Change) -> Res<()> 
     pcode::write_json(&normal_path, &normal)?;
     if !team.is_empty() || team_path.exists() { pcode::write_json(&team_path, &team)?; }
     Ok(())
-}
-
-/// Instala un archivo .pcode suelto.
-pub fn install_file(game: &Path, root: &Path, pcode_file: &Path) -> Res<()> {
-    let swf = game.join(SWF);
-    let current = std::fs::read(&swf).map_err(|e| e.to_string())?;
-    let text = std::fs::read_to_string(pcode_file).map_err(|e| e.to_string())?;
-    write_swf(&swf, root, &current, &abc::patch(&current, &text)?)
 }
 
 /// Devuelve el mensaje para el usuario.

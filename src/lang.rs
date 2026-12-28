@@ -6,8 +6,7 @@ pub static ENGLISH: AtomicBool = AtomicBool::new(false);
 const TEXTS: &str = "Confirm|Confirmar
 Cancel|Cancelar
 Target|Destino
-Confirm install|Confirmar instalación
-Confirm replace|Confirmar reemplazo
+Replace color|Reemplazar color
 Install palette|Instalar paleta
 Update Color Values|Actualizar colores
 Installed|Instalados
@@ -16,7 +15,6 @@ Install|Instalar
 Settings|Ajustes
 Instalado|Instalado
 Remove|Quitar
-Install pcode|Instalar pcode
 Restore backup|Restaurar copia
 Reset build|Reiniciar build
 GameBanana build|Build para GameBanana
