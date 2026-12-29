@@ -1,5 +1,13 @@
 # Azu Modification: guía de la interfaz
 
+
+## Descargar
+
+- [Windows](https://github.com/azu42968-maker/azu-porte/releases/latest/download/azu-native.exe)
+- [Linux](https://github.com/azu42968-maker/azu-porte/releases/latest/download/azu-native)
+
+En Linux, da permiso de ejecución: `chmod +x azu-native`.
+
 [English](README.en.md) · [Presentación](docs/Guia-Azu-Modification.pptx)
 
 ## La interfaz

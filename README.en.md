@@ -1,5 +1,13 @@
 # Azu Modification: interface guide
 
+
+## Download
+
+- [Windows](https://github.com/azu42968-maker/azu-porte/releases/latest/download/azu-native.exe)
+- [Linux](https://github.com/azu42968-maker/azu-porte/releases/latest/download/azu-native)
+
+On Linux, make it executable: `chmod +x azu-native`.
+
 [Español](README.md) · [Slides](docs/Azu-Modification-Guide.pptx)
 
 ## The interface
