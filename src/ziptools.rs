@@ -42,10 +42,11 @@ fn family(color: u32) -> usize {
     [15.0, 45.0, 70.0, 170.0, 200.0, 250.0, 300.0, 345.0].iter().position(|&end| h < end).map_or(1, |i| i + 1)
 }
 
-/// Colores #RRGGBB de los SVG, por familia y de claro a oscuro; las familias más usadas primero.
-/// La más llamativa de las secundarias va aparte, bajo "Special".
-pub fn colors(files: &[(String, Vec<u8>)]) -> String {
-    let mut found = BTreeMap::<u32, usize>::new();
+type Groups = (Vec<Vec<u32>>, Vec<u32>, Vec<u32>);
+
+/// Veces que aparece cada #RRGGBB en los SVG.
+fn count(files: &[(String, Vec<u8>)]) -> BTreeMap<u32, usize> {
+    let mut found = BTreeMap::new();
     for (_, data) in files.iter().filter(|f| is_svg(&f.0)) {
         for part in String::from_utf8_lossy(data).split('#').skip(1) {
             let hex: String = part.chars().take_while(char::is_ascii_hexdigit).take(7).collect();
@@ -53,12 +54,18 @@ pub fn colors(files: &[(String, Vec<u8>)]) -> String {
             if let Ok(color) = u32::from_str_radix(&hex, 16) { *found.entry(color).or_default() += 1; }
         }
     }
+    found
+}
+
+/// (familias por uso, la llamativa, grises), cada una de claro a oscuro.
+fn groups(found: BTreeMap<u32, usize>) -> Groups {
     let mut families: [(usize, Vec<u32>); 9] = Default::default();
     for (color, uses) in found {
         let f = &mut families[family(color)];
         f.0 += uses;
         f.1.push(color);
     }
+    for f in &mut families { f.1.sort_by_key(|&c| std::cmp::Reverse(luma(c))); }
     let neutral = std::mem::take(&mut families[0]).1;
     let mut groups: Vec<(usize, Vec<u32>)> = families.into_iter().filter(|f| !f.1.is_empty()).collect();
     groups.sort_by(|a, b| b.0.cmp(&a.0));
@@ -74,16 +81,80 @@ pub fn colors(files: &[(String, Vec<u8>)]) -> String {
         strength(c) * far
     };
     let special = (mains..groups.len()).max_by(|&a, &b| score(&groups[a]).total_cmp(&score(&groups[b])))
-        .map(|i| groups.remove(i).1);
+        .map(|i| groups.remove(i).1).unwrap_or_default();
+    (groups.into_iter().map(|g| g.1).collect(), special, neutral)
+}
 
-    let block = |mut list: Vec<u32>| {
-        list.sort_by_key(|&c| std::cmp::Reverse(luma(c)));
-        list.iter().map(|c| format!("#{c:06X}")).collect::<Vec<_>>().join("\n")
-    };
-    let mut out: Vec<String> = groups.into_iter().map(|g| block(g.1)).collect();
-    if let Some(list) = special { out.push(format!("Special\n{}", block(list))); }
-    if !neutral.is_empty() { out.push(block(neutral)); }
+/// Lista de colores para copiar, con la llamativa bajo "Special".
+pub fn colors(files: &[(String, Vec<u8>)]) -> String {
+    let (main, special, neutral) = groups(count(files));
+    let block = |list: &Vec<u32>| list.iter().map(|c| format!("#{c:06X}")).collect::<Vec<_>>().join("\n");
+    let mut out: Vec<String> = main.iter().map(block).collect();
+    if !special.is_empty() { out.push(format!("Special\n{}", block(&special))); }
+    if !neutral.is_empty() { out.push(block(&neutral)); }
     out.join("\n\n")
+}
+
+/// Junta tonos parecidos, cada vez con más margen, hasta que quepan en `max`.
+fn reduce(found: BTreeMap<u32, usize>, max: usize) -> BTreeMap<u32, usize> {
+    let mut sorted: Vec<(u32, usize)> = found.into_iter().collect();
+    sorted.sort_by(|a, b| b.1.cmp(&a.1));
+    let mut tolerance = 18.0;
+    loop {
+        let mut kept: Vec<(u32, usize)> = vec![];
+        for &(c, n) in &sorted {
+            match kept.iter_mut().find(|k| distance(k.0, c) <= tolerance) {
+                Some(k) => k.1 += n,
+                None => kept.push((c, n)),
+            }
+        }
+        if kept.len() <= max { return kept.into_iter().collect(); }
+        tolerance += 6.0;
+    }
+}
+
+/// Distancia "redmean", la misma del original.
+fn distance(a: u32, b: u32) -> f64 {
+    let [a, b] = [a, b].map(|c| c.to_be_bytes().map(f64::from));
+    let mean = (a[1] + b[1]) / 2.0;
+    ((2.0 + mean / 256.0) * (a[1] - b[1]).powi(2) + 4.0 * (a[2] - b[2]).powi(2) + (2.0 + (255.0 - mean) / 256.0) * (a[3] - b[3]).powi(2)).sqrt()
+}
+
+/// Cuadrícula con los colores del SWF: la llamativa en Special, cada familia en sus filas.
+pub fn palette(files: &[(String, Vec<u8>)]) -> Option<[[Option<u32>; 6]; 6]> {
+    const SPECIAL: usize = 3;
+    let cells = |r: usize| (0..6).filter(move |&c| !crate::grid::is_extra(r, c)).map(move |c| (r, c));
+    let total = (0..6).flat_map(cells).count();
+    let found = count(files);
+    if found.is_empty() { return None; }
+    let (main, mut special, neutral) = groups(reduce(found, total));
+    let mut out = [[None; 6]; 6];
+    let rest = special.split_off(special.len().min(cells(SPECIAL).count()));
+    for ((r, c), color) in cells(SPECIAL).zip(special) { out[r][c] = Some(color); }
+    let mut free: Vec<(usize, usize)> = [0, 1, 2, 4, 5].into_iter().flat_map(cells).collect();
+    let mut last = None;
+    for list in main.into_iter().chain([rest, neutral]) {
+        // cada familia empieza en una fila nueva si queda sitio
+        if let Some(i) = last.and_then(|row| free.iter().position(|f| f.0 != row)) {
+            if free.len() - i >= list.len() { free.drain(..i); }
+        }
+        for color in list {
+            if free.is_empty() { break; }
+            let (r, c) = free.remove(0);
+            last = Some(r);
+            out[r][c] = Some(color);
+        }
+    }
+    // lo que sobra lleva un color que no usa ningún sprite; lo que no cupo entra en esos huecos
+    let used: Vec<u32> = out.iter().flatten().flatten().copied().collect();
+    let mut left = reduce(count(files), total).into_keys().filter(|c| !used.contains(c));
+    let mut filler = 0x01FE01;
+    for (r, c) in (0..6).flat_map(cells) {
+        if out[r][c].is_none() {
+            out[r][c] = left.next().or_else(|| { filler += 1; Some(filler) });
+        }
+    }
+    Some(out)
 }
 
 /// Saturación por brillo.
@@ -123,6 +194,15 @@ mod tests {
     fn striking_colour_is_special() {
         let svg = "#8000FF #8000FF #400080 #0040FF #0040FF #20FF40".as_bytes().to_vec();
         assert_eq!(colors(&[("a.svg".into(), svg)]), "#8000FF\n#400080\n\n#0040FF\n\nSpecial\n#20FF40");
+    }
+    #[test]
+    fn palette_keeps_every_colour() {
+        let text: String = (0..30u32).map(|i| format!("#{:06X} ", i * 0x0A0511 + 0x102030)).collect();
+        let files = [("a.svg".to_string(), text.into_bytes())];
+        let grid = palette(&files).unwrap();
+        let got: std::collections::BTreeSet<u32> = grid.iter().flatten().flatten().copied().collect();
+        assert!(reduce(count(&files), 30).keys().all(|c| got.contains(c)));
+        assert_eq!(grid.iter().flatten().flatten().count(), 30);
     }
     #[test]
     fn rewrites_only_svg() {

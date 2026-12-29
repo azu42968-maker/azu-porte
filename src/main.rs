@@ -899,7 +899,20 @@ impl App {
                 }
                 if ui.button(tr(if ziptools::is_swf(&path) { "SWF colours" } else { "ZIP colours" })).clicked() {
                     match ziptools::open(&path) {
-                        Ok(files) => { ui.ctx().copy_text(ziptools::colors(&files)); self.status = "Colores copiados".into(); }
+                        Ok(files) => {
+                            ui.ctx().copy_text(ziptools::colors(&files));
+                            match ziptools::palette(&files) {
+                                Some(grid) => {
+                                    // los colores del SWF pasan a ser el tipo de la pestaña
+                                    let h = History::with(grid);
+                                    let name = path.file_stem().map_or_else(|| "SWF".into(), |n| n.to_string_lossy().into_owned());
+                                    self.type_name = name.clone();
+                                    self.tabs[self.current].custom = Some(Custom { name, seed: sprite::flat(&h), h });
+                                    self.status = "Colores cargados y copiados".into();
+                                }
+                                None => self.status = "No se encontraron colores".into(),
+                            }
+                        }
                         Err(e) => self.status = e,
                     }
                 }
