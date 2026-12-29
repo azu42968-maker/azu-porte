@@ -3,9 +3,9 @@ use minisign_verify::{PublicKey, Signature};
 use std::io::Read;
 
 /// Segunda línea de azu-update.pub. Vacía = updater apagado.
-pub const PUBLIC_KEY: &str = "";
-/// Release fija, aparte de las de la app en Python.
-const BASE: &str = "https://github.com/azu42968-maker/azu-mod-maker/releases/download/native";
+pub const PUBLIC_KEY: &str = "RWT5jjsepxz/siL9+utQakqxXbvRP8/nzBW+di5cQMVkw6Lcj428Y4fX";
+/// Release que el workflow actualiza en cada compilación.
+const BASE: &str = "https://github.com/azu42968-maker/azu-porte/releases/download/descargas";
 const ASSET: &str = if cfg!(windows) { "azu-native.exe" } else { "azu-native" };
 const MAX: u64 = 100 * 1024 * 1024;
 
