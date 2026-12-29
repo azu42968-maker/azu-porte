@@ -4,6 +4,19 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub static ENGLISH: AtomicBool = AtomicBool::new(false);
 
 const TEXTS: &str = "Confirm|Confirmar
+Colour tools|Herramientas de color
+Copy row|Copiar fila
+Paste row|Pegar fila
+Paste style|Pegar estilo
+Complementary|Complementario
+Analogous|Análogo
+Triad|Tríada
+Warmer|Más cálido
+Cooler|Más frío
+Contrast +|Contraste +
+Contrast −|Contraste −
+Favourites|Favoritos
+Eyedropper|Cuentagotas
 Recent|Recientes
 Batch recolor|Recolorear en lote
 Customize|Personalizar

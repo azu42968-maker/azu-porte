@@ -21,6 +21,7 @@ mod preview;
 mod schemes;
 mod sprite;
 mod spritetypes;
+mod coloredit;
 mod svg;
 mod swfshapes;
 mod sync;
@@ -185,7 +186,7 @@ fn batch_recolor(paths: &[std::path::PathBuf], folder: &std::path::Path, seed: &
     for path in paths {
         let stem = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
         let result = std::fs::read(path).map_err(|e| e.to_string())
-            .and_then(|b| swfshapes::recolor(&b, seed, now, &Default::default()))
+            .and_then(|b| swfshapes::recolor_over(&b, seed, now, &Default::default(), &Default::default()))
             .and_then(|out| {
                 let target = (0..).map(|i| folder.join(if i == 0 { format!("{stem}.swf") } else { format!("{stem} ({i}).swf") }))
                     .find(|p| !p.exists()).unwrap();
@@ -243,13 +244,14 @@ struct App {
     team: usize,
     look: appearance::Appearance,
     fast: Option<Fast>,
+    edit: coloredit::ColorEdit,
 }
 
 impl Default for App {
     fn default() -> Self {
         Self { tabs: vec![Tab::new()], current: 0, selected: (0, 2), picking: None, tint: [78, 150, 171],
             intensity: 1.0, code: String::new(), status: String::new(), sprite: None, texture: None,
-            shown: vec![], zoom: 1.0, sharp: 1.0, outline: 0, svg: None, job: None, target: 32, locked: [false; 6], sync: None, update: None, notice: String::new(), fit: false, glow: None, renaming: None, scope: Scope::Row, marked: [[false; 6]; 6], gallery: None, chosen: None, type_name: String::new(), gamebanana: false, frames: vec![], frame: 0, playing: false, fps: 8, ticked: 0.0, cache: vec![], zip: None, names: vec![], skip: Default::default(), preview: Default::default(), look: Default::default(), fast: None, dev_code: String::new(), team: 0 }
+            shown: vec![], zoom: 1.0, sharp: 1.0, outline: 0, svg: None, job: None, target: 32, locked: [false; 6], sync: None, update: None, notice: String::new(), fit: false, glow: None, renaming: None, scope: Scope::Row, marked: [[false; 6]; 6], gallery: None, chosen: None, type_name: String::new(), gamebanana: false, frames: vec![], frame: 0, playing: false, fps: 8, ticked: 0.0, cache: vec![], zip: None, names: vec![], skip: Default::default(), preview: Default::default(), look: Default::default(), fast: None, edit: Default::default(), dev_code: String::new(), team: 0 }
     }
 }
 
@@ -1195,7 +1197,11 @@ impl eframe::App for App {
             ui.data_mut(|d| d.insert_temp(id, section));
             ui.separator();
             egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| match section {
-                0 => self.picker(ui),
+                0 => {
+                    self.picker(ui);
+                    let at = coloredit::At { sel: self.selected, marked: self.marked, scope: self.scope, locked: self.locked };
+                    self.edit.show(ui, self.tabs[self.current].history(), at);
+                }
                 1 => self.share(ui),
                 2 => self.install_panel(ui),
                 _ => self.settings(ui),
