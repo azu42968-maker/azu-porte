@@ -1,70 +1,118 @@
-# Azu Modification: guía de la interfaz nueva
+# Azu Modification: guía de la interfaz
 
-[Descargar la presentación](docs/Guia-Azu-Modification.pptx)
+[English](README.en.md) · [Presentación](docs/Guia-Azu-Modification.pptx)
 
-## La interfaz nueva
+## La interfaz
 
-<img src="docs/img/general.png" alt="La interfaz nueva" width="800">
+<img src="docs/img/general.png" alt="La interfaz" width="800">
 
-- Izquierda: Color, Compartir, Instalar y Ajustes.
-- Centro: la cuadrícula de colores.
-- Derecha: el sprite y el tipo.
-- Arriba: pestañas (+ crea, × cierra, doble clic renombra), modo claro, personalizar e idioma.
+- Izquierda: Color, Compartir, Instalar y Ajustes. Centro: cuadrícula. Derecha: sprite.
+- **+**: Crea una pestaña con otra paleta; doble clic la renombra.
+- **×**: Cierra la pestaña actual.
+- **Modo claro**: Cambia entre claro y oscuro.
+- **Personalizar**: Cambia el aspecto de la app.
+- **Donate**: Abre el enlace de PayPal.
 
-## Elegir dónde y qué color
+## Alcance y selector
 
-<img src="docs/img/color.png" alt="Elegir dónde y qué color" width="340">
+<img src="docs/img/color.png" alt="Alcance y selector" width="340">
 
-- «Aplicar a» decide dónde actúan las herramientas.
-- Selección: las celdas elegidas. Fila: la fila elegida. Todo: toda la paleta (por defecto).
-- El selector, H/S/B y el código hex cambian solo la celda elegida.
+- **Selección**: Las herramientas cambian solo las celdas elegidas.
+- **Fila**: Cambian solo la fila elegida.
+- **Todo**: Cambian toda la paleta salvo filas bloqueadas (por defecto).
+- **H / S / B / Hex**: Tono, saturación, brillo o código de la celda elegida. También cambia filas bloqueadas.
 
-## Herramientas de color
+## Ajustar y generar
 
-<img src="docs/img/herramientas.png" alt="Herramientas de color" width="340">
+<img src="docs/img/herramientas.png" alt="Ajustar y generar" width="340">
 
-- Ajustar: tono, brillo, saturación, gris, invertir y teñir.
-- Generar: aleatorio y sombreado. Degradado e Intercambiar: elige dos celdas.
-- Preajustes y Daltonismo.
-- Fila: copia una fila y pega sus colores o su estilo.
-- Armonía y Tono: combinaciones, temperatura y contraste.
-- Favoritos: + guarda, clic aplica, clic derecho borra.
-- Cuentagotas: abre un PNG o SVG y haz clic en un color.
+- **Tono − / Tono +**: Giran el tono.
+- **Brillo − / Brillo +**: Oscurecen o aclaran.
+- **Sat − / Sat +**: Quitan o añaden intensidad.
+- **Gris**: Pasa los colores a gris.
+- **Invertir**: Invierte los colores.
+- **Teñir**: Aplica el tono del cuadro de color contiguo.
+- **Aleatorio**: Crea colores al azar.
+- **Sombrear**: Genera las sombras a partir de Base (en Fila, de la celda elegida).
+- **Sombreado**: Fuerza de brillo, saturación, aleatorio y sombreado.
+- **Degradado**: Elige dos celdas de una fila y rellena las intermedias.
+
+## Más herramientas
+
+<img src="docs/img/herramientas.png" alt="Más herramientas" width="340">
+
+- **Colores del juego / Colores Org**: Cargan una paleta predefinida.
+- **Daltonismo**: Corrige los colores según el tipo de daltonismo elegido.
+- **Filas / Celdas**: Haz clic en dos celdas para intercambiar sus filas o solo las celdas.
+- **Copiar fila**: Copia la fila elegida.
+- **Pegar fila**: Aparece tras copiar; pega los mismos colores.
+- **Pegar estilo**: Aparece tras copiar; copia el sombreado y conserva el tono de cada fila.
+
+## Armonía, tono y favoritos
+
+<img src="docs/img/herramientas.png" alt="Armonía, tono y favoritos" width="340">
+
+- **Complementario**: Con Todo: Especial toma el color opuesto y el resto el de la celda elegida.
+- **Análogo**: Reparte colores vecinos al elegido.
+- **Tríada**: Reparte tres colores equidistantes.
+- **Más cálido / Más frío**: Más rojizo o más azulado.
+- **Contraste + / Contraste −**: Sube o baja la diferencia entre claros y oscuros.
+- **Favoritos +**: Guarda el color; clic lo aplica y clic derecho lo borra.
+- **Cuentagotas**: Abre un PNG o SVG; haz clic en él para tomar un color.
 
 ## La cuadrícula
 
 <img src="docs/img/cuadricula.png" alt="La cuadrícula" width="340">
 
 - Clic en el nombre de una fila: la bloquea o desbloquea.
-- El selector de color todavía puede cambiar una fila bloqueada.
-- Ctrl + clic: elegir varias celdas.
-- Doble clic: rellena la fila desde ese color (con Shift, metálico).
+- **Ctrl + clic**: Elige varias celdas.
+- Doble clic en una celda: rellena la fila (con Shift, metálico).
 - Arrastra una celda para moverla.
-- Deshacer, Rehacer y miniaturas del historial (clic vuelve, clic derecho borra).
+- **Deshacer / Rehacer**: Deshace o rehace.
+- Miniaturas: clic vuelve a ese paso, clic derecho lo borra.
 
-## Compartir e instalar
+## Compartir
 
-<img src="docs/img/compartir.png" alt="Compartir e instalar" width="340">
-<img src="docs/img/instalar.png" alt="Compartir e instalar" width="340">
+<img src="docs/img/compartir.png" alt="Compartir" width="340">
 
-- Compartir: pega o importa AZ1 / wcolor; copia o guarda el código, XML, .wcolor o imagen.
-- Instalar: elige el destino y pulsa «Instalar paleta».
-- También: actualizar colores, ver y quitar instalados y restaurar la copia.
+- **Pegar**: Carga el código AZ1 o wcolor escrito en la caja.
+- **Importar archivo**: Abre un .wcolor o .txt.
+- **Compartir**: Copia el código AZ1 de tu paleta.
+- **Copiar XML / Guardar XML**: Copia o guarda el XML.
+- **Guardar .wcolor**: Guarda un archivo .wcolor.
+- **Imagen**: Guarda una imagen de la paleta.
+
+## Instalar
+
+<img src="docs/img/instalar.png" alt="Instalar" width="340">
+
+- **Destino**: Elige qué color del juego vas a ocupar.
+- **Instalar paleta**: Instala la paleta de la pestaña (dice «Reemplazar color» si el hueco está ocupado).
+- **Actualizar colores**: Vuelve a aplicar tus colores instalados; pide confirmar.
+- **Instalados**: Lista, busca y quita colores instalados.
+- **Restaurar copia**: Recupera la copia de los archivos del juego.
+- **Build para GameBanana**: Genera los archivos en una carpeta aparte; «Reset build» la borra.
 
 ## Sprites
 
 <img src="docs/img/sprite.png" alt="Sprites" width="340">
 
-- Abrir o arrastrar un sprite (PNG, SVG, ZIP o SWF).
-- PreRenders, copiar PNG, archivos recientes y añadir PreRender.
-- Recolorear en lote y exportación rápida de SWF.
-- Al abrir un ZIP o SWF aparecen botones para previsualizar y exportar.
-- Tipo: cambia el tipo de sprite o guarda el tuyo.
+- **Abrir**: Abre PNG, SVG, ZIP o SWF (PNG y SVG también se arrastran).
+- **PreRenders / Añadir PreRender**: Galería de sprites; añade tu PNG.
+- **Copiar PNG / Recientes**: Copia la vista; reabre archivos.
+- **Recolorear en lote**: Recolorea varios SWF a una carpeta sin sobrescribir.
+- **Exportación rápida**: Abre SWF para marcar shapes y exportarlas.
+- **Limpiar**: Cierra el sprite.
+- **Guardar como tipo**: Guarda la paleta como tipo propio (menú Tipo).
 
-## Ajustes
+## Con un SWF o ZIP, y Ajustes
 
-<img src="docs/img/ajustes.png" alt="Ajustes" width="340">
+<img src="docs/img/ajustes.png" alt="Con un SWF o ZIP, y Ajustes" width="340">
 
-- Despliega «Ajustes» para ver la carpeta de Brawlhalla.
-- «Change folder» la cambia y «Auto-detect» la busca.
-- También abre las carpetas de SpriteTypes y GameBanana.
+- **Vista previa / Exportar SWF**: Previsualiza; exporta el SWF (o ZIP) recoloreado.
+- **Changed SVG / Original SVG**: SWF: exporta las shapes que cambian, o las originales.
+- **Inject into SWF**: Escribe los cambios en otro SWF y guarda copia .bak.
+- **Colores del SWF / Colores del ZIP**: Carga los colores del archivo en la cuadrícula.
+- **Change folder / Auto-detect**: Ajustes: elige o busca la carpeta de Brawlhalla.
+- **Abrir SpriteTypes / Abrir GameBanana**: Abren esas carpetas.
+- **Unlock**: Contraseña del modo desarrollador.
