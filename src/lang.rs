@@ -4,6 +4,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub static ENGLISH: AtomicBool = AtomicBool::new(false);
 
 const TEXTS: &str = "Confirm|Confirmar
+Recent|Recientes
+Batch recolor|Recolorear en lote
 Customize|Personalizar
 Titles|Títulos
 Background (PNG)|Fondo (PNG)

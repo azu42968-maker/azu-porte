@@ -124,6 +124,64 @@ fn fast_export(paths: &[std::path::PathBuf]) -> Result<String, String> {
     io::save("zip", out).map(|p| p.display().to_string()).map_err(|e| e.to_string())
 }
 
+/// Cambia de celda un color. En un tipo propio se mueve también su referencia,
+/// así el sprite se sigue viendo igual.
+fn move_cell(tab: &mut Tab, a: (usize, usize), b: (usize, usize)) {
+    if let Some(c) = &mut tab.custom {
+        // las referencias salen de las celdas que no son extra
+        if grid::is_extra(a.0, a.1) || grid::is_extra(b.0, b.1) { return; }
+        let before = c.h.clone();
+        let mut refs = History::with([[None; 6]; 6]);
+        let mut seed = c.seed.iter();
+        for i in 0..36 {
+            let (r, col) = (i / 6, i % 6);
+            if !grid::is_extra(r, col) && before.now[r][col].is_some() { refs.now[r][col] = seed.next().copied(); }
+        }
+        c.h.reorder(a, b);
+        refs.reorder(a, b);
+        c.seed = sprite::flat(&refs);
+    } else {
+        let h = tab.history();
+        let (Some(x), Some(y)) = (h.now[a.0][a.1], h.now[b.0][b.1]) else { return };
+        h.edit(|r, col, old| if (r, col) == a { y } else if (r, col) == b { x } else { old });
+    }
+}
+
+fn recent_file() -> std::path::PathBuf { pcode::data_root().join("recent.json") }
+
+fn recent() -> Vec<std::path::PathBuf> {
+    std::fs::read_to_string(recent_file()).ok().and_then(|t| serde_json::from_str::<Vec<String>>(&t).ok())
+        .unwrap_or_default().into_iter().map(Into::into).filter(|p: &std::path::PathBuf| p.is_file()).collect()
+}
+
+/// El último abierto queda primero; se guardan 8.
+fn remember(path: &std::path::Path) {
+    let mut list = recent();
+    list.retain(|p| p != path);
+    list.insert(0, path.to_path_buf());
+    list.truncate(8);
+    let list: Vec<String> = list.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+    let _ = std::fs::create_dir_all(pcode::data_root());
+    let _ = pcode::write_json(&recent_file(), &serde_json::json!(list));
+}
+
+/// Recolorea varios SWF hacia una carpeta, sin pisar ningún archivo.
+fn batch_recolor(paths: &[std::path::PathBuf], folder: &std::path::Path, seed: &[u32], now: &[u32]) -> String {
+    let (mut done, mut failed) = (0, vec![]);
+    for path in paths {
+        let stem = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        let result = std::fs::read(path).map_err(|e| e.to_string())
+            .and_then(|b| swfshapes::recolor(&b, seed, now, &Default::default()))
+            .and_then(|out| {
+                let target = (0..).map(|i| folder.join(if i == 0 { format!("{stem}.swf") } else { format!("{stem} ({i}).swf") }))
+                    .find(|p| !p.exists()).unwrap();
+                std::fs::write(target, out).map_err(|e| e.to_string())
+            });
+        match result { Ok(()) => done += 1, Err(_) => failed.push(stem) }
+    }
+    if failed.is_empty() { format!("{done} SWF recoloreados") } else { format!("{done} recoloreados; fallaron: {}", failed.join(", ")) }
+}
+
 struct App {
     tabs: Vec<Tab>,
     current: usize,
@@ -242,7 +300,7 @@ impl App {
     fn open_files(&mut self, mut paths: Vec<std::path::PathBuf>) {
         if let [p] = paths.as_slice() {
             if ziptools::is_swf(p) || p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) {
-                if let Err(e) = self.open_zip(&p.clone()) { self.status = e; }
+                match self.open_zip(&p.clone()) { Ok(()) => remember(p), Err(e) => self.status = e }
                 return;
             }
         }
@@ -405,7 +463,7 @@ impl App {
 
     fn load(&mut self, path: &std::path::Path) {
         match read_frame(path) {
-            Ok(f) => { self.frames.clear(); self.zip = None; self.frame = 0; self.svg = f.svg; self.sprite = Some(f.img); self.shown.clear(); self.status.clear(); self.fit = true; self.chosen = path.file_name().map(|n| n.to_string_lossy().into_owned()) }
+            Ok(f) => { remember(path); self.frames.clear(); self.zip = None; self.frame = 0; self.svg = f.svg; self.sprite = Some(f.img); self.shown.clear(); self.status.clear(); self.fit = true; self.chosen = path.file_name().map(|n| n.to_string_lossy().into_owned()) }
             Err(e) => self.status = e,
         }
     }
@@ -751,6 +809,7 @@ impl App {
 
     fn grid(&mut self, ui: &mut egui::Ui) {
         let side = ((ui.available_width() - 150.0) / 6.0).min((ui.available_height() - 140.0) / 4.8).clamp(44.0, 104.0);
+        let mut moved = None;
         let h = self.tabs[self.current].history();
         let pad = ((ui.available_width() - 110.0 - 6.0 * (side + 8.0)) / 2.0).max(0.0);
         ui.horizontal(|ui| { ui.add_space(pad); egui::Grid::new("grid").spacing([8.0, 8.0]).show(ui, |ui| {
@@ -763,8 +822,15 @@ impl App {
                     let Some(rgb) = h.now[r][c] else { ui.label(""); continue };
                     let width = if self.selected == (r, c) { 3.0 } else if self.marked[r][c] { 2.0 } else if self.picking.is_some_and(|p| p.1 == Some((r, c))) { 1.0 } else { 0.0 };
                     let cell = egui::Button::new("").fill(rgb32(rgb)).min_size(egui::vec2(side, side * 0.8))
-                        .stroke(egui::Stroke::new(width, ui.visuals().strong_text_color()));
+                        .stroke(egui::Stroke::new(width, ui.visuals().strong_text_color()))
+                        .sense(egui::Sense::click_and_drag());
                     let response = ui.add(cell).on_hover_text(format!("#{rgb:06X}"));
+                    if !self.locked[r] {
+                        response.dnd_set_drag_payload((r, c));
+                        if let Some(from) = response.dnd_release_payload::<(usize, usize)>() {
+                            if *from != (r, c) && !self.locked[from.0] { moved = Some((*from, (r, c))); }
+                        }
+                    }
                     if ui.style().animation_time > 0.0 { fx::cell(ui, &response, rgb32(rgb), self.selected == (r, c)); }
                     if response.double_clicked() && self.picking.is_none() && !self.locked[r] {
                         let metal = ui.input(|i| i.modifiers.shift);
@@ -822,6 +888,11 @@ impl App {
         });
         if let Some(i) = back { h.jump(i); }
         if let Some(i) = gone { h.remove(i); }
+        if let Some((a, b)) = moved {
+            move_cell(&mut self.tabs[self.current], a, b);
+            self.selected = b;
+            ui.ctx().request_repaint();
+        }
     }
 
     fn picker(&mut self, ui: &mut egui::Ui) {
@@ -900,6 +971,24 @@ impl App {
                 if let Some(img) = self.rendered() {
                     let size = [img.width() as usize, img.height() as usize];
                     ui.ctx().copy_image(egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw()));
+                }
+            }
+            ui.menu_button(tr("Recent"), |ui| {
+                for p in recent() {
+                    let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                    if ui.button(name).on_hover_text(p.display().to_string()).clicked() {
+                        self.open_files(vec![p]);
+                        ui.close_menu();
+                    }
+                }
+            });
+            if ui.button(tr("Batch recolor")).clicked() {
+                if let Some(p) = rfd::FileDialog::new().add_filter("SWF", &["swf"]).pick_files() {
+                    if let Some(folder) = rfd::FileDialog::new().pick_folder() {
+                        let tab = &mut self.tabs[self.current];
+                        let (seed, now) = (tab.seed(), sprite::flat(tab.history()));
+                        self.status = batch_recolor(&p, &folder, &seed, &now);
+                    }
                 }
             }
             if ui.button(tr("Fast export")).clicked() {
@@ -1144,4 +1233,20 @@ fn main() -> eframe::Result {
         });
         Ok(Box::new(App { look: appearance::Appearance::load(&cc.egui_ctx), sync: Some(rx), update: Some(up_rx), ..App::default() }))
     }))
+}
+
+#[cfg(test)]
+mod moving {
+    use super::*;
+    #[test]
+    fn custom_type_keeps_its_references_paired() {
+        let h = History::with(History::default().now);
+        let mut tab = Tab::new();
+        tab.custom = Some(Custom { name: "x".into(), seed: sprite::flat(&h), h });
+        let pairs = |t: &mut Tab| { let mut v: Vec<(u32, u32)> = t.seed().into_iter().zip(sprite::flat(t.history())).collect(); v.sort(); v };
+        let before = pairs(&mut tab);
+        move_cell(&mut tab, (0, 1), (3, 2));
+        assert_eq!(pairs(&mut tab), before);
+        assert_eq!(tab.history().now[3][2], Some(0xFFFAC1));
+    }
 }

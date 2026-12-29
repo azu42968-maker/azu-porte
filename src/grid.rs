@@ -37,6 +37,14 @@ impl History {
     }
     /// Paleta sin historial previo.
     pub fn with(now: Palette) -> Self { Self { past: vec![], now, future: vec![] } }
+    /// Intercambia dos celdas en todo el historial: reordena sin crear un paso.
+    pub fn reorder(&mut self, a: (usize, usize), b: (usize, usize)) {
+        for p in self.past.iter_mut().chain(self.future.iter_mut()).chain([&mut self.now]) {
+            let (x, y) = (p[a.0][a.1], p[b.0][b.1]);
+            p[a.0][a.1] = y;
+            p[b.0][b.1] = x;
+        }
+    }
     pub fn past(&self) -> &[Palette] { &self.past }
     /// Vuelve al paso `i` del historial (deshace hasta llegar).
     pub fn jump(&mut self, i: usize) {
