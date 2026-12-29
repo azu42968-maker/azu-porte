@@ -58,14 +58,19 @@ impl Tab {
     }
 }
 
-/// Un bloque de la barra con su título.
-fn group(ui: &mut egui::Ui, title: &str, content: impl FnOnce(&mut egui::Ui)) {
+/// Cuadro a todo el ancho del panel.
+fn card(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::group(ui.style()).fill(ui.visuals().faint_bg_color).corner_radius(10).inner_margin(8).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.horizontal_wrapped(|ui| {
-            ui.colored_label(appearance::text2(), tr(title));
-            content(ui);
-        });
+        content(ui);
+    });
+}
+
+/// Una sección con su título, dentro de un cuadro.
+fn group(ui: &mut egui::Ui, title: &str, content: impl FnOnce(&mut egui::Ui)) {
+    ui.horizontal_wrapped(|ui| {
+        ui.colored_label(appearance::text2(), tr(title));
+        content(ui);
     });
 }
 
@@ -251,7 +256,7 @@ impl Default for App {
     fn default() -> Self {
         Self { tabs: vec![Tab::new()], current: 0, selected: (0, 2), picking: None, tint: [78, 150, 171],
             intensity: 1.0, code: String::new(), status: String::new(), sprite: None, texture: None,
-            shown: vec![], zoom: 1.0, sharp: 1.0, outline: 0, svg: None, job: None, target: 32, locked: [false; 6], sync: None, update: None, notice: String::new(), fit: false, glow: None, renaming: None, scope: Scope::Row, marked: [[false; 6]; 6], gallery: None, chosen: None, type_name: String::new(), gamebanana: false, frames: vec![], frame: 0, playing: false, fps: 8, ticked: 0.0, cache: vec![], zip: None, names: vec![], skip: Default::default(), preview: Default::default(), look: Default::default(), fast: None, edit: Default::default(), dev_code: String::new(), team: 0 }
+            shown: vec![], zoom: 1.0, sharp: 1.0, outline: 0, svg: None, job: None, target: 32, locked: [false; 6], sync: None, update: None, notice: String::new(), fit: false, glow: None, renaming: None, scope: Scope::All, marked: [[false; 6]; 6], gallery: None, chosen: None, type_name: String::new(), gamebanana: false, frames: vec![], frame: 0, playing: false, fps: 8, ticked: 0.0, cache: vec![], zip: None, names: vec![], skip: Default::default(), preview: Default::default(), look: Default::default(), fast: None, edit: Default::default(), dev_code: String::new(), team: 0 }
     }
 }
 
@@ -701,12 +706,17 @@ impl App {
 
     /// Todos los controles de color, juntos; "Aplicar a" va arriba porque manda sobre los demás.
     fn color_panel(&mut self, ui: &mut egui::Ui) {
-        ui.push_id(4, |ui| self.block(ui, 4));
+        card(ui, |ui| { ui.push_id(4, |ui| self.block(ui, 4)); });
         self.picker(ui);
         // Ajustar, Generar, Preajustes, Daltonismo, Intercambiar
-        for block in [5, 2, 1, 3, 6] { ui.push_id(block, |ui| self.block(ui, block)); }
-        let at = coloredit::At { sel: self.selected, marked: self.marked, scope: self.scope, locked: self.locked };
-        self.edit.show(ui, self.tabs[self.current].history(), at);
+        card(ui, |ui| {
+            for block in [5, 2, 1, 3, 6] {
+                ui.push_id(block, |ui| self.block(ui, block));
+                ui.separator();
+            }
+            let at = coloredit::At { sel: self.selected, marked: self.marked, scope: self.scope, locked: self.locked };
+            self.edit.show(ui, self.tabs[self.current].history(), at);
+        });
     }
 
     fn block(&mut self, ui: &mut egui::Ui, id: u8) {
@@ -1202,7 +1212,7 @@ impl eframe::App for App {
             egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
                 self.sprite_panel(ui);
                 ui.separator();
-                self.block(ui, 0);
+                card(ui, |ui| self.block(ui, 0));
             });
         });
         egui::CentralPanel::default().show(ctx, |ui| {

@@ -87,11 +87,13 @@ impl ColorEdit {
                 if ui.button(tr("Paste style")).clicked() { paste_style(h, &at, row); }
             }
         });
+        ui.separator();
         crate::group(ui, "Harmony", |ui| {
             for (name, turns) in HARMONIES {
                 if ui.button(tr(name)).clicked() { harmony(h, &at, turns); }
             }
         });
+        ui.separator();
         crate::group(ui, "Tone", |ui| {
             for (name, d) in [("Warmer", 10.0), ("Cooler", -10.0)] {
                 if ui.button(tr(name)).clicked() { h.edit(|r, c, x| if at.inside(r, c) { warmth(x, d) } else { x }); }
@@ -100,6 +102,7 @@ impl ColorEdit {
                 if ui.button(tr(name)).clicked() { h.edit(|r, c, x| if at.inside(r, c) { contrast(x, k) } else { x }); }
             }
         });
+        ui.separator();
         self.favorites_row(ui, h, &at);
         if ui.button(tr("Eyedropper")).clicked() {
             if let Some(p) = rfd::FileDialog::new().add_filter("PNG / SVG", &["png", "svg"]).pick_file() {
