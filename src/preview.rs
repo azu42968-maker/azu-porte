@@ -5,9 +5,9 @@ use eframe::egui::{self, TextureHandle};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 #[derive(Default)]
-pub struct Preview { pub open: bool, search: String, key: Vec<u32>, thumbs: HashMap<usize, TextureHandle>, picked: BTreeSet<usize>, manual: bool, editing: Option<usize>, pub over: crate::sprite::Over, pub rev: u32 }
+pub struct Preview { pub open: bool, search: String, key: Vec<u32>, thumbs: HashMap<usize, TextureHandle>, picked: BTreeSet<usize>, manual: bool, editing: Option<usize>, pub over: crate::sprite::Over, pub rev: u32, pub export: bool }
 
-pub enum Click { Show(usize), Play(usize) }
+pub enum Click { Show(usize), Play(usize), Export }
 
 pub struct Palette<'a> { pub key: &'a [u32], pub seed: &'a [u32], pub now: &'a [u32] }
 
@@ -52,7 +52,8 @@ impl Preview {
         if !self.open { return None; }
         if self.key != p.key { self.thumbs.clear(); self.key = p.key.to_vec(); }
         let (mut open, mut clicked, mut budget) = (true, None, 4);
-        egui::Window::new(tr("Preview")).id(egui::Id::new("zip-preview")).open(&mut open).default_pos([10.0, 140.0]).default_size([620.0, 460.0]).show(ctx, |ui| {
+        let (title, id) = if self.export { ("Fast export", "fast-export") } else { ("Preview", "zip-preview") };
+        egui::Window::new(tr(title)).id(egui::Id::new(id)).open(&mut open).default_pos([10.0, 140.0]).default_size([620.0, 460.0]).show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.add(egui::TextEdit::singleline(&mut self.search).hint_text(tr("Search")));
                 let query = self.search.to_lowercase();
@@ -67,11 +68,16 @@ impl Preview {
                 }
                 ui.label(format!("{}/{}", names.iter().filter(|n| !skip.contains(*n)).count(), names.len()));
             });
-            ui.horizontal(|ui| {
-                ui.checkbox(&mut self.manual, tr("Manual mode"));
-                ui.weak(tr("Shift + click to animate several"));
-                if !self.picked.is_empty() && ui.button(tr("Clear selection")).clicked() { self.picked.clear(); }
-            });
+            if self.export {
+                let any = names.iter().any(|n| !skip.contains(n));
+                if ui.add_enabled(any, egui::Button::new(tr("Export ZIP"))).clicked() { clicked = Some(Click::Export); }
+            } else {
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut self.manual, tr("Manual mode"));
+                    ui.weak(tr("Shift + click to animate several"));
+                    if !self.picked.is_empty() && ui.button(tr("Clear selection")).clicked() { self.picked.clear(); }
+                });
+            }
             let query = self.search.to_lowercase();
             egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {

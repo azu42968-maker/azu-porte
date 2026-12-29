@@ -106,21 +106,35 @@ fn search_combo(ui: &mut egui::Ui, combo: egui::ComboBox, id: &str, selected: St
     picked
 }
 
-/// Las shapes originales de varios SWF en un solo ZIP.
-fn fast_export(paths: &[std::path::PathBuf]) -> Result<String, String> {
-    let mut all: Vec<(String, Vec<u8>)> = vec![];
+/// Shapes marcables de la exportación rápida.
+struct Fast { view: preview::Preview, files: Vec<(String, Vec<u8>)>, names: Vec<String>, frames: Vec<anim::Frame>, skip: std::collections::HashSet<String> }
+
+/// Las shapes originales de varios SWF, con sus miniaturas.
+fn fast_open(paths: &[std::path::PathBuf]) -> Result<Fast, String> {
+    let (mut files, mut names, mut frames) = (Vec::<(String, Vec<u8>)>::new(), vec![], vec![]);
     for path in paths {
         let stem = path.file_stem().unwrap_or_default().to_string_lossy();
         for (name, data) in ziptools::open(path)?.into_iter().filter(|f| f.0.starts_with("shape_")) {
             let mut full = if paths.len() > 1 { format!("{stem}/{name}") } else { name.clone() };
             // dos SWF con el mismo nombre
             let mut n = 1;
-            while all.iter().any(|f| f.0 == full) { full = format!("{stem} ({n})/{name}"); n += 1; }
-            all.push((full, data));
+            while names.contains(&full) { full = format!("{stem} ({n})/{name}"); n += 1; }
+            let text = String::from_utf8_lossy(&data).into_owned();
+            let Ok(img) = svg::raster_scaled(&text, 1.0, 104.0) else { continue };
+            frames.push(anim::Frame { img, svg: Some(text) });
+            names.push(full.clone());
+            files.push((full, data));
         }
     }
-    if all.is_empty() { return Err("No hay shapes para exportar".into()); }
-    let out = ziptools::rewrite(&all, |_, text| text.to_string())?;
+    if files.is_empty() { return Err("No hay shapes para exportar".into()); }
+    let mut view = preview::Preview::default();
+    (view.open, view.export) = (true, true);
+    Ok(Fast { view, files, names, frames, skip: Default::default() })
+}
+
+fn fast_save(fast: &Fast) -> Result<String, String> {
+    let picked: Vec<_> = fast.files.iter().filter(|f| !fast.skip.contains(&f.0)).cloned().collect();
+    let out = ziptools::rewrite(&picked, |_, text| text.to_string())?;
     io::save("zip", out).map(|p| p.display().to_string()).map_err(|e| e.to_string())
 }
 
@@ -228,13 +242,14 @@ struct App {
     dev_code: String,
     team: usize,
     look: appearance::Appearance,
+    fast: Option<Fast>,
 }
 
 impl Default for App {
     fn default() -> Self {
         Self { tabs: vec![Tab::new()], current: 0, selected: (0, 2), picking: None, tint: [78, 150, 171],
             intensity: 1.0, code: String::new(), status: String::new(), sprite: None, texture: None,
-            shown: vec![], zoom: 1.0, sharp: 1.0, outline: 0, svg: None, job: None, target: 32, locked: [false; 6], sync: None, update: None, notice: String::new(), fit: false, glow: None, renaming: None, scope: Scope::Row, marked: [[false; 6]; 6], gallery: None, chosen: None, type_name: String::new(), gamebanana: false, frames: vec![], frame: 0, playing: false, fps: 8, ticked: 0.0, cache: vec![], zip: None, names: vec![], skip: Default::default(), preview: Default::default(), look: Default::default(), dev_code: String::new(), team: 0 }
+            shown: vec![], zoom: 1.0, sharp: 1.0, outline: 0, svg: None, job: None, target: 32, locked: [false; 6], sync: None, update: None, notice: String::new(), fit: false, glow: None, renaming: None, scope: Scope::Row, marked: [[false; 6]; 6], gallery: None, chosen: None, type_name: String::new(), gamebanana: false, frames: vec![], frame: 0, playing: false, fps: 8, ticked: 0.0, cache: vec![], zip: None, names: vec![], skip: Default::default(), preview: Default::default(), look: Default::default(), fast: None, dev_code: String::new(), team: 0 }
     }
 }
 
@@ -992,7 +1007,7 @@ impl App {
                 }
             }
             if ui.button(tr("Fast export")).clicked() {
-                if let Some(p) = rfd::FileDialog::new().add_filter("SWF", &["swf"]).pick_files() { self.status = fast_export(&p).unwrap_or_else(|e| e); }
+                if let Some(p) = rfd::FileDialog::new().add_filter("SWF", &["swf"]).pick_files() { match fast_open(&p) { Ok(f) => self.fast = Some(f), Err(e) => self.status = e } }
             }
             if ui.button(tr("Add PreRender")).clicked() {
                 if let Some(p) = pick_png() {
@@ -1013,7 +1028,11 @@ impl App {
                 }
                 if ui.button(tr(if ziptools::is_swf(&path) { "SWF colours" } else { "ZIP colours" })).clicked() {
                     match ziptools::open(&path) {
-                        Ok(files) => {
+                        Ok(mut files) => {
+                            // solo lo marcado; las animaciones repiten las shapes, así que no cuentan si se quitó alguna
+                            let partial = !self.skip.is_empty();
+                            files.retain(|f| !self.skip.contains(&f.0) && !(partial && f.0.starts_with("anim_")));
+                            self.preview.open = true;
                             ui.ctx().copy_text(ziptools::colors(&files));
                             match ziptools::palette(&files) {
                                 Some(grid) => {
@@ -1096,6 +1115,7 @@ impl App {
                 match click {
                     preview::Click::Show(i) => { self.playing = false; self.show_frame(i); }
                     preview::Click::Play(i) => { self.playing = true; self.show_frame(i); }
+                    preview::Click::Export => {}
                 }
                 ui.ctx().request_repaint();
             }
@@ -1195,6 +1215,15 @@ impl eframe::App for App {
             egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| self.grid(ui));
         });
         self.chosen_window(ctx);
+        if let Some(fast) = &mut self.fast {
+            // sin paleta: se ven con sus colores originales
+            let palette = preview::Palette { key: &[], seed: &[], now: &[] };
+            if let Some(preview::Click::Export) = fast.view.show(ctx, &fast.names, &fast.frames, &mut fast.skip, palette) {
+                self.status = fast_save(fast).unwrap_or_else(|e| e);
+                fast.view.open = false;
+            }
+            if !fast.view.open { self.fast = None; }
+        }
     }
 }
 
