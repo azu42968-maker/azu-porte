@@ -5,7 +5,14 @@ pub fn raster(text: &str) -> Result<image::RgbaImage, String> { raster_scaled(te
 
 /// Igual, ampliado `scale` veces sin pasar de `limit` px por lado: el vector se ve nítido.
 pub fn raster_scaled(text: &str, scale: f32, limit: f32) -> Result<image::RgbaImage, String> {
-    let tree = usvg::Tree::from_str(text, &usvg::Options::default()).map_err(|e| e.to_string())?;
+    static FONTS: std::sync::LazyLock<std::sync::Arc<usvg::fontdb::Database>> = std::sync::LazyLock::new(|| {
+        let mut db = usvg::fontdb::Database::new();
+        db.load_system_fonts();
+        std::sync::Arc::new(db)
+    });
+    let mut options = usvg::Options::default();
+    if text.contains("<text") { options.fontdb = FONTS.clone(); }
+    let tree = usvg::Tree::from_str(text, &options).map_err(|e| e.to_string())?;
     let size = tree.size();
     let k = (limit / size.width().max(size.height())).min(scale);
     let (w, h) = ((size.width() * k).ceil() as u32, (size.height() * k).ceil() as u32);

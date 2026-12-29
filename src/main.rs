@@ -106,6 +106,24 @@ fn search_combo(ui: &mut egui::Ui, combo: egui::ComboBox, id: &str, selected: St
     picked
 }
 
+/// Las shapes originales de varios SWF en un solo ZIP.
+fn fast_export(paths: &[std::path::PathBuf]) -> Result<String, String> {
+    let mut all: Vec<(String, Vec<u8>)> = vec![];
+    for path in paths {
+        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+        for (name, data) in ziptools::open(path)?.into_iter().filter(|f| f.0.starts_with("shape_")) {
+            let mut full = if paths.len() > 1 { format!("{stem}/{name}") } else { name.clone() };
+            // dos SWF con el mismo nombre
+            let mut n = 1;
+            while all.iter().any(|f| f.0 == full) { full = format!("{stem} ({n})/{name}"); n += 1; }
+            all.push((full, data));
+        }
+    }
+    if all.is_empty() { return Err("No hay shapes para exportar".into()); }
+    let out = ziptools::rewrite(&all, |_, text| text.to_string())?;
+    io::save("zip", out).map(|p| p.display().to_string()).map_err(|e| e.to_string())
+}
+
 struct App {
     tabs: Vec<Tab>,
     current: usize,
@@ -747,7 +765,11 @@ impl App {
                     let cell = egui::Button::new("").fill(rgb32(rgb)).min_size(egui::vec2(side, side * 0.8))
                         .stroke(egui::Stroke::new(width, ui.visuals().strong_text_color()));
                     let response = ui.add(cell).on_hover_text(format!("#{rgb:06X}"));
-                    fx::cell(ui, &response, rgb32(rgb), self.selected == (r, c));
+                    if ui.style().animation_time > 0.0 { fx::cell(ui, &response, rgb32(rgb), self.selected == (r, c)); }
+                    if response.double_clicked() && self.picking.is_none() && !self.locked[r] {
+                        let metal = ui.input(|i| i.modifiers.shift);
+                        extras::fill_row(h, r, rgb, metal, self.intensity);
+                    }
                     if response.clicked() {
                         if self.picking.is_none() && ui.input(|i| i.modifiers.command) {
                             // la primera celda ya elegida también se queda
@@ -863,7 +885,7 @@ impl App {
                     self.status = io::save(ext, text).map_or_else(|e| e.to_string(), |p| p.display().to_string());
                 }
             }
-            if ui.button(tr("Image")).clicked() { self.status = extras::save_image(h); }
+            if ui.button(tr("Image")).clicked() { self.status = extras::save_image(h, if self.type_name.is_empty() { "Azu Modification" } else { &self.type_name }); }
         });
     }
 
@@ -879,6 +901,9 @@ impl App {
                     let size = [img.width() as usize, img.height() as usize];
                     ui.ctx().copy_image(egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw()));
                 }
+            }
+            if ui.button(tr("Fast export")).clicked() {
+                if let Some(p) = rfd::FileDialog::new().add_filter("SWF", &["swf"]).pick_files() { self.status = fast_export(&p).unwrap_or_else(|e| e); }
             }
             if ui.button(tr("Add PreRender")).clicked() {
                 if let Some(p) = pick_png() {
@@ -1039,6 +1064,7 @@ impl eframe::App for App {
                 if let Some(path) = picked { self.load(&path); }
             }
         }
+        self.look.background(ctx);
         egui::TopBottomPanel::top("top").show(ctx, |ui| { ui.add_space(4.0); self.header(ui); ui.add_space(4.0); });
         egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
             ui.horizontal(|ui| {
