@@ -92,6 +92,29 @@ impl Swf {
         Ok(out)
     }
 
+    /// Inserta (o reemplaza) el DoABC de AzuColores antes del tag `before`.
+    pub fn add_script(&mut self, mut before: usize, lib: &[u8]) -> Res<()> {
+        const NAME: &[u8] = b"AzuColores";
+        let ours = |s: &Swf, t: &Tag| t.code == 82 && s.body[t.data..t.end].get(4..).is_some_and(|d| d.starts_with(NAME));
+        let lib = Swf::read(lib)?;
+        let tag = lib.tags()?.into_iter().find(|t| t.code == 82).ok_or("azucolores.swf sin código")?;
+        let mut data = lib.body[tag.data..tag.data + 4].to_vec(); // flags
+        data.extend(NAME);
+        data.push(0);
+        data.extend(&lib.body[tag.data + abc_header(82, &lib.body[tag.data..tag.end])?..tag.end]);
+        let mut new = ((82u16 << 6) | 63).to_le_bytes().to_vec();
+        new.extend((data.len() as u32).to_le_bytes());
+        new.extend(data);
+        let tags = self.tags()?;
+        if let Some(i) = tags.iter().position(|t| ours(self, t)) {
+            self.body.drain(tags[i].start..tags[i].end);
+            if i < before { before -= 1; }
+        }
+        let at = self.tags()?[before].start;
+        self.body.splice(at..at, new);
+        Ok(())
+    }
+
     pub fn replace_abc(&mut self, index: usize, abc: &[u8]) -> Res<()> {
         let tags = self.tags()?;
         let t = &tags[index];
@@ -310,6 +333,7 @@ impl Abc {
                 "pushscope" => code.push(0x30),
                 "coerce_s" => code.push(0x85),
                 "returnvoid" => code.push(0x47),
+                "pop" => code.push(0x29),
                 "pushbyte" => code.extend([0x24, number(rest)? as u8]),
                 "constructsuper" | "setlocal" | "getlocal" | "newarray" => {
                     code.push(match op { "constructsuper" => 0x49, "setlocal" => 0x63, "getlocal" => 0x62, _ => 0x56 });
@@ -403,6 +427,7 @@ pub fn patch(swf_bytes: &[u8], pcode: &str) -> Res<Vec<u8>> {
         .ok_or("El mainmenu no tiene la clase esperada (¿cambió el juego?)")?;
     let (header, code) = abc.assemble(pcode)?;
     swf.replace_abc(tag, &abc.write(body, header, &code))?;
+    swf.add_script(tag, include_bytes!("azucolores.swf"))?;
     let out = swf.write()?;
     // comprobación: el resultado tiene que poder leerse entero
     let check = Swf::read(&out)?.abcs()?;

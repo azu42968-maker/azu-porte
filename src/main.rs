@@ -1071,6 +1071,14 @@ impl eframe::App for App {
 }
 
 fn main() -> eframe::Result {
+    // modo sin ventana: reinstala solo si el juego reemplazó el mainmenu
+    if std::env::args().any(|a| a == "--update") {
+        let root = pcode::data_root();
+        if let Some(game) = game_dir().filter(|g| installer::replaced(g, &root)) {
+            if let Err(e) = installer::apply(&game, &root, installer::Change::Update) { eprintln!("{e}"); }
+        }
+        return Ok(());
+    }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_inner_size([1280.0, 800.0]),
         ..Default::default()

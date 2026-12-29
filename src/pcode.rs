@@ -55,7 +55,14 @@ fn list(entry: &Value) -> Option<Vec<u64>> {
 pub fn build(ids: &Value, normal: &Map<String, Value>, team: &Map<String, Value>) -> Result<String, String> {
     let id = |k: &str| ids[k].as_str().ok_or_else(|| format!("Falta el identificador {k}"));
     let (cls, vec, arr) = (id("class")?, id("vector")?, id("array")?);
-    let mut out = HEAD.replace("{cls}", cls);
+    let join = |c: &[u64]| c.iter().map(u64::to_string).collect::<Vec<_>>().join(",");
+    let mut datos: Vec<String> = normal.values()
+        .filter_map(|e| Some(format!("{}={}", e.get("pushbyte")?.as_u64()?, join(&list(e)?)))).collect();
+    datos.extend(team.iter().filter_map(|(slot, e)| Some(format!("{slot}={}", join(&list(e)?)))));
+    // AzuColores aplica los colores; lo que sigue al returnvoid no se ejecuta,
+    // queda como registro para que read_installed recupere lo instalado.
+    let call = format!("constructsuper 0\n            getlex QName(PackageNamespace(\"\"),\"AzuColores\")\n            pushstring \"{}\"\n            callproperty QName(PackageNamespace(\"\"),\"aplicar\"), 1\n            pop\n            returnvoid\n", datos.join(";"));
+    let mut out = HEAD.replace("{cls}", cls).replacen("constructsuper 0\n", &call, 1);
     out.push_str(&format!("            getlocal 5\n            getproperty QName(PackageNamespace(\"\",\"4\"),\"{vec}\")\n            setlocal 7\n"));
     let mut entries: Vec<(&String, u64, Vec<u64>)> =
         normal.iter().filter_map(|(n, e)| Some((n, e.get("pushbyte")?.as_u64()?, list(e)?))).collect();

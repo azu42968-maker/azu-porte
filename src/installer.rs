@@ -178,6 +178,11 @@ fn apply_to(game: &Path, target: &Path, root: &Path, change: Change) -> Res<()> 
     Ok(())
 }
 
+/// false si el mainmenu sigue siendo el que escribió la app.
+pub fn replaced(game: &Path, root: &Path) -> bool {
+    std::fs::read(game.join(SWF)).is_ok_and(|d| !written_by_us(root, &d))
+}
+
 /// Devuelve el mensaje para el usuario.
 pub fn restore(game: &Path, root: &Path) -> Res<&'static str> {
     let swf = game.join(SWF);
