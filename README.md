@@ -117,7 +117,9 @@ En Linux, da permiso de ejecución: `chmod +x azu-native`.
 
 <img src="docs/img/ajustes.png" alt="Con un SWF o ZIP, y Ajustes" width="340">
 
-- **Vista previa / Exportar SWF**: Previsualiza; exporta el SWF (o ZIP) recoloreado.
+- **Guardar SWF**: Abre un SWF (carga sus colores si hace falta), cambia los colores, desmarca lo que no quieras y guarda en Descargas.
+- **Solo las que cambian**: Oculta las shapes que no cambian.
+- **Más opciones**: Contiene las tres opciones siguientes y los colores del SWF.
 - **Changed SVG / Original SVG**: SWF: exporta las shapes que cambian, o las originales.
 - **Inject into SWF**: Escribe los cambios en otro SWF y guarda copia .bak.
 - **Colores del SWF / Colores del ZIP**: Carga los colores del archivo en la cuadrícula.

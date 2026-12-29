@@ -117,7 +117,9 @@ On Linux, make it executable: `chmod +x azu-native`.
 
 <img src="docs/img/en/ajustes.png" alt="With a SWF or ZIP, and Settings" width="340">
 
-- **Preview / Export SWF**: Preview; export the recoloured SWF (or ZIP).
+- **Save SWF**: Open a SWF (its colours load if needed), change colours, untick what should stay and save to Downloads.
+- **Only shapes that change**: Hides the shapes that don't change.
+- **More options**: Holds the next three options and the SWF colours.
 - **Changed SVG / Original SVG**: SWF: exports changed shapes, or the originals.
 - **Inject into SWF**: Writes changes into another SWF, keeping a .bak copy.
 - **SWF colours / ZIP colours**: Loads the file's colours into the grid.

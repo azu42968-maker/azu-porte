@@ -5,7 +5,11 @@ use eframe::egui::{self, TextureHandle};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 #[derive(Default)]
-pub struct Preview { pub open: bool, search: String, key: Vec<u32>, thumbs: HashMap<usize, TextureHandle>, picked: BTreeSet<usize>, manual: bool, editing: Option<usize>, pub over: crate::sprite::Over, pub rev: u32, pub export: bool }
+pub struct Preview {
+    /// SWF abierto: botón de guardar y filtro de las shapes que cambian.
+    pub swf: bool,
+    pub only_changing: bool,
+    pub relevant: HashSet<String>, pub open: bool, search: String, key: Vec<u32>, thumbs: HashMap<usize, TextureHandle>, picked: BTreeSet<usize>, manual: bool, editing: Option<usize>, pub over: crate::sprite::Over, pub rev: u32, pub export: bool }
 
 pub enum Click { Show(usize), Play(usize), Export }
 
@@ -53,7 +57,7 @@ impl Preview {
         if self.key != p.key { self.thumbs.clear(); self.key = p.key.to_vec(); }
         let (mut open, mut clicked, mut budget) = (true, None, 4);
         let (title, id) = if self.export { ("Fast export", "fast-export") } else { ("Preview", "zip-preview") };
-        egui::Window::new(tr(title)).id(egui::Id::new(id)).open(&mut open).default_pos([10.0, 140.0]).default_size([620.0, 460.0]).show(ctx, |ui| {
+        egui::Window::new(tr(title)).id(egui::Id::new(id)).open(&mut open).default_pos(if self.swf { [355.0, 500.0] } else { [10.0, 140.0] }).default_size(if self.swf { [900.0, 250.0] } else { [620.0, 460.0] }).show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.add(egui::TextEdit::singleline(&mut self.search).hint_text(tr("Search")));
                 let query = self.search.to_lowercase();
@@ -66,12 +70,20 @@ impl Preview {
                         self.thumbs.clear();
                     }
                 }
-                ui.label(format!("{}/{}", names.iter().filter(|n| !skip.contains(*n)).count(), names.len()));
+                let shown: Vec<_> = names.iter().filter(|n| !(self.swf && self.only_changing) || self.relevant.contains(*n)).collect();
+                ui.label(format!("{}/{}", shown.iter().filter(|n| !skip.contains(**n)).count(), shown.len()));
             });
             if self.export {
                 let any = names.iter().any(|n| !skip.contains(n));
                 if ui.add_enabled(any, egui::Button::new(tr("Export ZIP"))).clicked() { clicked = Some(Click::Export); }
             } else {
+                if self.swf {
+                    ui.label(tr("1. Change colours  2. Untick what should stay  3. Save"));
+                    ui.horizontal(|ui| {
+                        if ui.button(egui::RichText::new(tr("Save SWF")).size(18.0).strong()).clicked() { clicked = Some(Click::Export); }
+                        ui.checkbox(&mut self.only_changing, tr("Only shapes that change"));
+                    });
+                }
                 ui.horizontal(|ui| {
                     ui.checkbox(&mut self.manual, tr("Manual mode"));
                     ui.weak(tr("Shift + click to animate several"));
@@ -82,7 +94,7 @@ impl Preview {
             egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     for (i, (name, frame)) in names.iter().zip(frames).enumerate() {
-                        if !name.to_lowercase().contains(&query) { continue; }
+                        if !name.to_lowercase().contains(&query) || (self.swf && self.only_changing && !self.relevant.contains(name)) { continue; }
                         ui.allocate_ui_with_layout(egui::vec2(110.0, 132.0), egui::Layout::top_down(egui::Align::Center), |ui| {
                             let (rect, response) = ui.allocate_exact_size(egui::vec2(104.0, 104.0), egui::Sense::click());
                             if response.clicked() {

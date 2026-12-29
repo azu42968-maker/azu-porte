@@ -5,6 +5,12 @@ pub static ENGLISH: AtomicBool = AtomicBool::new(false);
 
 const TEXTS: &str = "Confirm|Confirmar
 Harmony|Armonía
+Save SWF|Guardar SWF
+Manual mode|Modo manual
+Saved|Guardado en
+More options|Más opciones
+Only shapes that change|Solo las que cambian
+1. Change colours  2. Untick what should stay  3. Save|1. Cambia los colores  2. Desmarca lo que no quieras tocar  3. Guarda
 Tone|Tono
 Copy row|Copiar fila
 Paste row|Pegar fila

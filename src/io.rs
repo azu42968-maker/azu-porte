@@ -116,6 +116,11 @@ pub fn import_user(h: &mut History, text: &str) -> Result<(), String> {
 
 /// Guarda en Descargas (o en la carpeta actual) sin sobrescribir.
 pub fn save(ext: &str, content: impl AsRef<[u8]>) -> std::io::Result<std::path::PathBuf> {
+    save_as("ColourScheme", ext, content)
+}
+
+/// Guarda en Descargas sin sobrescribir.
+pub fn save_as(stem: &str, ext: &str, content: impl AsRef<[u8]>) -> std::io::Result<std::path::PathBuf> {
     use std::io::Write;
     let dir = std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
@@ -124,7 +129,7 @@ pub fn save(ext: &str, content: impl AsRef<[u8]>) -> std::io::Result<std::path::
         .unwrap_or_default();
     let mut n = 0;
     loop {
-        let name = if n == 0 { format!("ColourScheme.{ext}") } else { format!("ColourScheme-{n}.{ext}") };
+        let name = if n == 0 { format!("{stem}.{ext}") } else { format!("{stem}-{n}.{ext}") };
         let path = dir.join(name);
         match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(mut f) => return f.write_all(content.as_ref()).map(|_| path),

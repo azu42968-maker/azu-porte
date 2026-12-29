@@ -352,6 +352,26 @@ impl App {
         self.show_frame(0);
     }
 
+    /// Los colores del archivo pasan a ser el tipo de la pestaña.
+    fn load_colors(&mut self, files: &[(String, Vec<u8>)], path: &std::path::Path) {
+        let Some(grid) = ziptools::palette(files) else { self.status = "No se encontraron colores".into(); return };
+        let h = History::with(grid);
+        let name = path.file_stem().map_or_else(|| "SWF".into(), |n| n.to_string_lossy().into_owned());
+        self.type_name = name.clone();
+        self.tabs[self.current].custom = Some(Custom { name, seed: sprite::flat(&h), h });
+        self.status = "Colores cargados".into();
+    }
+
+    /// Las shapes que cambian con el tipo actual.
+    fn changing(&self, files: &[(String, Vec<u8>)]) -> std::collections::HashSet<String> {
+        let seed = self.tabs[self.current].seed();
+        let probe: Vec<u32> = seed.iter().map(|c| c ^ 0x010101).collect();
+        files.iter().filter(|f| ziptools::is_svg(&f.0)).filter(|f| {
+            let text = String::from_utf8_lossy(&f.1);
+            sprite::recolor_svg(&text, &seed, &probe, &[]) != text
+        }).map(|f| f.0.clone()).collect()
+    }
+
     /// Los SVG del ZIP como animación (hasta 500 cuadros).
     fn open_zip(&mut self, path: &std::path::Path) -> Result<(), String> {
         let files = ziptools::open(path)?;
@@ -374,6 +394,21 @@ impl App {
         self.preview.reset();
         self.preview.open = true;
         self.play(frames);
+        self.preview.swf = ziptools::is_swf(path);
+        if self.preview.swf {
+            // la ventana Sprite taparía los colores
+            self.chosen = None;
+            // si el tipo actual no toca ninguna shape, se usan los colores del SWF
+            let seed = self.tabs[self.current].seed();
+            let exact = files.iter().any(|f| {
+                let text = String::from_utf8_lossy(&f.1).to_uppercase();
+                seed.iter().any(|c| text.contains(&format!("#{c:06X}")))
+            });
+            if !exact { self.load_colors(&files, path); }
+            let relevant = self.changing(&files);
+            self.preview.only_changing = !relevant.is_empty();
+            self.preview.relevant = relevant;
+        }
         if total > 500 { self.status = format!("Vista previa: 500 de {total}; Export ZIP incluye todos"); }
         Ok(())
     }
@@ -385,7 +420,8 @@ impl App {
         if ziptools::is_swf(&path) {
             let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
             let out = swfshapes::recolor_over(&bytes, &seed, &now, &self.skip, &self.preview.over)?;
-            return io::save("swf", out).map(|p| p.display().to_string()).map_err(|e| e.to_string());
+            let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+            return io::save_as(&format!("{stem}-recolor"), "swf", out).map(|p| format!("{} {}", tr("Saved"), p.display())).map_err(|e| e.to_string());
         }
         let files = ziptools::open(&path)?;
         let out = ziptools::rewrite(&files, |name, text| {
@@ -1026,7 +1062,9 @@ impl App {
             }
             if let Some(path) = self.zip.clone() {
                 if ui.button(tr("Preview")).clicked() { self.preview.open = true; }
-                if ui.button(tr(if ziptools::is_swf(&path) { "Export SWF" } else { "Export ZIP" })).clicked() { self.status = self.export_zip().unwrap_or_else(|e| e); }
+                if ui.button(tr(if ziptools::is_swf(&path) { "Save SWF" } else { "Export ZIP" })).clicked() { self.status = self.export_zip().unwrap_or_else(|e| e); }
+                ui.end_row();
+                ui.collapsing(tr("More options"), |ui| {
                 if ziptools::is_swf(&path) {
                     for (label, changed) in [("Changed SVG", true), ("Original SVG", false)] {
                         if ui.button(tr(label)).clicked() { self.status = self.export_shapes(changed).unwrap_or_else(|e| e); }
@@ -1041,21 +1079,12 @@ impl App {
                             files.retain(|f| !self.skip.contains(&f.0) && !(partial && f.0.starts_with("anim_")));
                             self.preview.open = true;
                             ui.ctx().copy_text(ziptools::colors(&files));
-                            match ziptools::palette(&files) {
-                                Some(grid) => {
-                                    // los colores del SWF pasan a ser el tipo de la pestaña
-                                    let h = History::with(grid);
-                                    let name = path.file_stem().map_or_else(|| "SWF".into(), |n| n.to_string_lossy().into_owned());
-                                    self.type_name = name.clone();
-                                    self.tabs[self.current].custom = Some(Custom { name, seed: sprite::flat(&h), h });
-                                    self.status = "Colores cargados y copiados".into();
-                                }
-                                None => self.status = "No se encontraron colores".into(),
-                            }
+                            self.load_colors(&files, &path);
                         }
                         Err(e) => self.status = e,
                     }
                 }
+                });
             }
             if ui.button(tr("Clear")).clicked() { self.sprite = None; self.svg = None; self.texture = None; self.frames.clear(); self.zip = None; self.frame = 0; self.shown.clear(); self.chosen = None; }
         });
@@ -1117,15 +1146,17 @@ impl App {
         if self.zip.is_some() {
             let tab = &mut self.tabs[self.current];
             let (seed, now) = (tab.seed(), sprite::flat(tab.history()));
-            let palette = preview::Palette { key: &self.shown, seed: &seed, now: &now };
+            let palette = preview::Palette { key: &now, seed: &seed, now: &now };
+            let mut save = false;
             if let Some(click) = self.preview.show(ui.ctx(), &self.names, &self.frames, &mut self.skip, palette) {
                 match click {
                     preview::Click::Show(i) => { self.playing = false; self.show_frame(i); }
                     preview::Click::Play(i) => { self.playing = true; self.show_frame(i); }
-                    preview::Click::Export => {}
+                    preview::Click::Export => save = true,
                 }
                 ui.ctx().request_repaint();
             }
+            if save { self.status = self.export_zip().unwrap_or_else(|e| e); }
         }
         if self.sprite.is_none() {
             ui.label(tr("Drop a PNG or SVG here"));
