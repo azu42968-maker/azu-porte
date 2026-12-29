@@ -699,20 +699,14 @@ impl App {
         });
     }
 
-    /// Pestañas Paleta / Generar / Ajustar y sus bloques.
-    fn toolbar(&mut self, ui: &mut egui::Ui) {
-        let id = egui::Id::new("ribbon");
-        let mut ribbon = ui.data(|d| d.get_temp::<u8>(id)).unwrap_or(0);
-        ui.horizontal_wrapped(|ui| {
-            for (i, name) in ["Palette", "Generate", "Adjust"].into_iter().enumerate() {
-                ui.selectable_value(&mut ribbon, i as u8, tr(name));
-            }
-        });
-        ui.data_mut(|d| d.insert_temp(id, ribbon));
-        // Tipo, Preajustes, Generar, Daltonismo, Aplicar a, Ajustar, Intercambiar; None = en todas
-        for (block, tab) in [Some(0), Some(0), Some(1), None, None, Some(2), Some(2)].into_iter().enumerate() {
-            if tab.is_none_or(|t| t == ribbon) { ui.push_id(block, |ui| self.block(ui, block as u8)); }
-        }
+    /// Todos los controles de color, juntos; "Aplicar a" va arriba porque manda sobre los demás.
+    fn color_panel(&mut self, ui: &mut egui::Ui) {
+        ui.push_id(4, |ui| self.block(ui, 4));
+        self.picker(ui);
+        // Ajustar, Generar, Preajustes, Daltonismo, Intercambiar
+        for block in [5, 2, 1, 3, 6] { ui.push_id(block, |ui| self.block(ui, block)); }
+        let at = coloredit::At { sel: self.selected, marked: self.marked, scope: self.scope, locked: self.locked };
+        self.edit.show(ui, self.tabs[self.current].history(), at);
     }
 
     fn block(&mut self, ui: &mut egui::Ui, id: u8) {
@@ -792,7 +786,8 @@ impl App {
                 ui.menu_button(tr("Colour blindness"), |ui| {
                     for (mode, name) in cvd::MODES.iter().enumerate() {
                         if ui.button(tr(name)).clicked() {
-                            tab.history().edit(|r, _, rgb| if locked[r] { rgb } else { cvd::correct(rgb, mode) });
+                            let zone = coloredit::At { sel, marked: at.2, scope: at.0, locked };
+                            tab.history().edit(|r, c, rgb| if zone.inside(r, c) { cvd::correct(rgb, mode) } else { rgb });
                             ui.close_menu();
                         }
                     }
@@ -1197,11 +1192,7 @@ impl eframe::App for App {
             ui.data_mut(|d| d.insert_temp(id, section));
             ui.separator();
             egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| match section {
-                0 => {
-                    self.picker(ui);
-                    let at = coloredit::At { sel: self.selected, marked: self.marked, scope: self.scope, locked: self.locked };
-                    self.edit.show(ui, self.tabs[self.current].history(), at);
-                }
+                0 => self.color_panel(ui),
                 1 => self.share(ui),
                 2 => self.install_panel(ui),
                 _ => self.settings(ui),
@@ -1211,10 +1202,7 @@ impl eframe::App for App {
             egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
                 self.sprite_panel(ui);
                 ui.separator();
-                let before = sprite::flat(self.tabs[self.current].history());
-                self.toolbar(ui);
-                // el sprite ya se pintó: otro fotograma para que tome el cambio
-                if sprite::flat(self.tabs[self.current].history()) != before { ui.ctx().request_repaint(); }
+                self.block(ui, 0);
             });
         });
         egui::CentralPanel::default().show(ctx, |ui| {

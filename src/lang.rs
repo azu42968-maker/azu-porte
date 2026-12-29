@@ -4,7 +4,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub static ENGLISH: AtomicBool = AtomicBool::new(false);
 
 const TEXTS: &str = "Confirm|Confirmar
-Colour tools|Herramientas de color
+Harmony|Armonía
+Tone|Tono
 Copy row|Copiar fila
 Paste row|Pegar fila
 Paste style|Pegar estilo

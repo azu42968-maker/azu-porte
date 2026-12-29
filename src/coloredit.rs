@@ -14,7 +14,7 @@ pub struct ColorEdit { row: Option<Row>, favorites: Option<Vec<u32>>, reference:
 pub struct At { pub sel: (usize, usize), pub marked: [[bool; 6]; 6], pub scope: Scope, pub locked: [bool; 6] }
 
 impl At {
-    fn inside(&self, r: usize, c: usize) -> bool {
+    pub fn inside(&self, r: usize, c: usize) -> bool {
         !self.locked[r] && match self.scope {
             Scope::Selected => self.marked[r][c] || (r, c) == self.sel,
             Scope::Row => r == self.sel.0,
@@ -24,19 +24,17 @@ impl At {
 }
 
 fn paste_row(h: &mut History, at: &At, src: Row) {
-    let to = at.sel.0;
-    if !at.locked[to] { h.edit(|r, c, old| if r == to { src[c].unwrap_or(old) } else { old }); }
+    h.edit(|r, c, old| if at.inside(r, c) { src[c].unwrap_or(old) } else { old });
 }
 
-/// Copia los saltos de saturación y brillo respecto a Base; el tono es el de la fila destino.
+/// Copia los saltos de saturación y brillo respecto a Base; el tono es el de cada fila destino.
 fn paste_style(h: &mut History, at: &At, src: Row) {
-    let to = at.sel.0;
-    let (Some(from), Some(base)) = (src[2], h.now[to][2]) else { return };
-    if at.locked[to] { return; }
+    let Some(from) = src[2] else { return };
+    let bases = h.now.map(|row| row[2]);
     let (_, fs, fv) = to_hsv(from);
-    let (hue, s, v) = to_hsv(base);
-    h.edit(|r, c, old| match src[c] {
-        Some(color) if r == to && c != 2 => {
+    h.edit(|r, c, old| match (src[c], bases[r]) {
+        (Some(color), Some(base)) if c != 2 && at.inside(r, c) => {
+            let (hue, s, v) = to_hsv(base);
             let (_, cs, cv) = to_hsv(color);
             let sat = if fs < 0.03 { s } else { (s * cs / fs).min(1.0) };
             from_hsv(hue, sat, (v * cv / fv.max(0.03)).min(1.0))
@@ -56,10 +54,10 @@ fn harmony(h: &mut History, at: &At, turns: [f32; 6]) {
     let Some(seed) = h.now[at.sel.0][at.sel.1] else { return };
     let (hue, sat, _) = to_hsv(seed);
     if sat < 0.05 { return; }
-    h.edit(|r, _, old| {
+    h.edit(|r, c, old| {
         let (_, s, v) = to_hsv(old);
         // los grises se quedan; Special gana saturación para destacar
-        if at.locked[r] || (s < 0.05 && r != 3) { return old; }
+        if !at.inside(r, c) || (s < 0.05 && r != 3) { return old; }
         from_hsv((hue + turns[r]).rem_euclid(360.0), if r == 3 { s.max(0.75) } else { s }, v)
     });
 }
@@ -82,39 +80,37 @@ fn swatch(ui: &mut egui::Ui, rgb: u32) -> egui::Response {
 
 impl ColorEdit {
     pub fn show(&mut self, ui: &mut egui::Ui, h: &mut History, at: At) {
-        ui.collapsing(tr("Colour tools"), |ui| {
-            ui.horizontal_wrapped(|ui| {
-                if ui.button(tr("Copy row")).clicked() { self.row = Some(h.now[at.sel.0]); }
-                if let Some(row) = self.row {
-                    if ui.button(tr("Paste row")).clicked() { paste_row(h, &at, row); }
-                    if ui.button(tr("Paste style")).clicked() { paste_style(h, &at, row); }
-                }
-            });
-            ui.horizontal_wrapped(|ui| {
-                for (name, turns) in HARMONIES {
-                    if ui.button(tr(name)).clicked() { harmony(h, &at, turns); }
-                }
-            });
-            ui.horizontal_wrapped(|ui| {
-                for (name, d) in [("Warmer", 10.0), ("Cooler", -10.0)] {
-                    if ui.button(tr(name)).clicked() { h.edit(|r, c, x| if at.inside(r, c) { warmth(x, d) } else { x }); }
-                }
-                for (name, k) in [("Contrast +", 1.12), ("Contrast −", 1.0 / 1.12)] {
-                    if ui.button(tr(name)).clicked() { h.edit(|r, c, x| if at.inside(r, c) { contrast(x, k) } else { x }); }
-                }
-            });
-            self.favorites_row(ui, h, &at);
-            if ui.button(tr("Eyedropper")).clicked() {
-                if let Some(p) = rfd::FileDialog::new().add_filter("PNG / SVG", &["png", "svg"]).pick_file() {
-                    let img = std::fs::read(&p).map_err(|e| e.to_string()).and_then(|b| {
-                        if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg")) { crate::svg::raster(&String::from_utf8_lossy(&b)) }
-                        else { crate::sprite::open_image(&b) }
-                    });
-                    self.reference = img.ok();
-                    self.texture = None;
-                }
+        crate::group(ui, "Row", |ui| {
+            if ui.button(tr("Copy row")).clicked() { self.row = Some(h.now[at.sel.0]); }
+            if let Some(row) = self.row {
+                if ui.button(tr("Paste row")).clicked() { paste_row(h, &at, row); }
+                if ui.button(tr("Paste style")).clicked() { paste_style(h, &at, row); }
             }
         });
+        crate::group(ui, "Harmony", |ui| {
+            for (name, turns) in HARMONIES {
+                if ui.button(tr(name)).clicked() { harmony(h, &at, turns); }
+            }
+        });
+        crate::group(ui, "Tone", |ui| {
+            for (name, d) in [("Warmer", 10.0), ("Cooler", -10.0)] {
+                if ui.button(tr(name)).clicked() { h.edit(|r, c, x| if at.inside(r, c) { warmth(x, d) } else { x }); }
+            }
+            for (name, k) in [("Contrast +", 1.12), ("Contrast −", 1.0 / 1.12)] {
+                if ui.button(tr(name)).clicked() { h.edit(|r, c, x| if at.inside(r, c) { contrast(x, k) } else { x }); }
+            }
+        });
+        self.favorites_row(ui, h, &at);
+        if ui.button(tr("Eyedropper")).clicked() {
+            if let Some(p) = rfd::FileDialog::new().add_filter("PNG / SVG", &["png", "svg"]).pick_file() {
+                let img = std::fs::read(&p).map_err(|e| e.to_string()).and_then(|b| {
+                    if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg")) { crate::svg::raster(&String::from_utf8_lossy(&b)) }
+                    else { crate::sprite::open_image(&b) }
+                });
+                self.reference = img.ok();
+                self.texture = None;
+            }
+        }
         self.reference_window(ui.ctx(), h, &at);
     }
 
@@ -182,8 +178,26 @@ mod tests {
         paste_row(&mut h, &at(), hair);
         assert_eq!(h.now[1][1], hair[1]);
         let special = h.now[3];
-        harmony(&mut h, &at(), HARMONIES[0].1);
+        harmony(&mut h, &At { scope: Scope::All, ..at() }, HARMONIES[0].1);
         assert_ne!(h.now[3], special);
         assert_eq!(warmth(0x808080, 10.0), 0x8A8076);
+    }
+    #[test]
+    fn row_tools_follow_the_scope() {
+        let mut marked = [[false; 6]; 6];
+        marked[3][1] = true;
+        for scope in [Scope::Selected, Scope::Row, Scope::All] {
+            let zone = At { sel: (1, 0), marked, scope, locked: [false, false, true, false, false, false] };
+            let start = History::default();
+            let source = [Some(0x123456); 6];
+            for tool in [paste_row as fn(&mut History, &At, Row), paste_style, |h, at, _| harmony(h, at, HARMONIES[2].1)] {
+                let mut h = start.clone();
+                tool(&mut h, &zone, source);
+                assert!(h.now != start.now);
+                for r in 0..6 { for c in 0..6 {
+                    if !zone.inside(r, c) { assert_eq!(h.now[r][c], start.now[r][c]); }
+                }}
+            }
+        }
     }
 }
