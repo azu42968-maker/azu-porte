@@ -10,6 +10,7 @@ mod color;
 mod extras;
 mod fx;
 mod gallery;
+mod gifout;
 mod grid;
 mod installer;
 mod io;
@@ -19,6 +20,7 @@ mod pcode;
 mod prerenders;
 mod preview;
 mod schemes;
+mod session;
 mod sprite;
 mod spritetypes;
 mod coloredit;
@@ -185,10 +187,18 @@ fn remember(path: &std::path::Path) {
     let _ = pcode::write_json(&recent_file(), &serde_json::json!(list));
 }
 
+/// Copia en el primer nombre libre (.swf.bak, .swf.bak2, ...): la primera siempre es la original.
+fn backup(path: &std::path::Path) -> std::io::Result<()> {
+    let target = (1..).map(|i| path.with_extension(if i == 1 { "swf.bak".to_string() } else { format!("swf.bak{i}") }))
+        .find(|p| !p.exists()).unwrap();
+    std::fs::copy(path, target).map(|_| ())
+}
+
 /// Recolorea varios SWF hacia una carpeta, sin pisar ningún archivo.
-fn batch_recolor(paths: &[std::path::PathBuf], folder: &std::path::Path, seed: &[u32], now: &[u32]) -> String {
+fn batch_recolor(paths: &[std::path::PathBuf], folder: &std::path::Path, seed: &[u32], now: &[u32], step: impl Fn(usize)) -> String {
     let (mut done, mut failed) = (0, vec![]);
-    for path in paths {
+    for (i, path) in paths.iter().enumerate() {
+        step(i + 1);
         let stem = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
         let result = std::fs::read(path).map_err(|e| e.to_string())
             .and_then(|b| swfshapes::recolor_over(&b, seed, now, &Default::default(), &Default::default()))
@@ -202,7 +212,39 @@ fn batch_recolor(paths: &[std::path::PathBuf], folder: &std::path::Path, seed: &
     if failed.is_empty() { format!("{done} SWF recoloreados") } else { format!("{done} recoloreados; fallaron: {}", failed.join(", ")) }
 }
 
+/// ZIP o SWF ya leído y rasterizado, listo para mostrar.
+struct Loaded { files: Vec<(String, Vec<u8>)>, frames: Vec<anim::Frame>, names: Vec<String>, total: usize }
+
+/// Lo que corre fuera del hilo de la interfaz.
+enum Task {
+    Open(std::path::PathBuf, std::sync::mpsc::Receiver<Result<Loaded, String>>),
+    /// (mensaje, terminado)
+    Batch(std::sync::mpsc::Receiver<(String, bool)>),
+}
+
+/// Los SVG del ZIP como animación (hasta 500 cuadros).
+fn read_zip(path: &std::path::Path) -> Result<Loaded, String> {
+    let files = ziptools::open(path)?;
+    let mut sorted: Vec<std::path::PathBuf> = files.iter().filter(|f| ziptools::is_svg(&f.0)).map(|f| f.0.clone().into()).collect();
+    anim::sort(&mut sorted);
+    let total = sorted.len();
+    let (mut frames, mut names) = (vec![], vec![]);
+    for name in sorted.iter().take(500) {
+        let Some((_, data)) = files.iter().find(|f| std::path::Path::new(&f.0) == name) else { continue };
+        let text = String::from_utf8(data.clone()).map_err(|e| e.to_string())?;
+        frames.push(anim::Frame { img: svg::raster(&text)?, svg: Some(text) });
+        names.push(name.to_string_lossy().into_owned());
+    }
+    if frames.is_empty() { return Err("El ZIP no tiene SVG".into()); }
+    Ok(Loaded { files, frames, names, total })
+}
+
 struct App {
+    original: bool,
+    /// Lo último que se autoguardó.
+    saved: serde_json::Value,
+    task: Option<Task>,
+    progress: String,
     tabs: Vec<Tab>,
     current: usize,
     selected: (usize, usize),
@@ -254,7 +296,7 @@ struct App {
 
 impl Default for App {
     fn default() -> Self {
-        Self { tabs: vec![Tab::new()], current: 0, selected: (0, 2), picking: None, tint: [78, 150, 171],
+        Self { original: false, saved: Default::default(), task: None, progress: String::new(), tabs: vec![Tab::new()], current: 0, selected: (0, 2), picking: None, tint: [78, 150, 171],
             intensity: 1.0, code: String::new(), status: String::new(), sprite: None, texture: None,
             shown: vec![], zoom: 1.0, sharp: 1.0, outline: 0, svg: None, job: None, target: 32, locked: [false; 6], sync: None, update: None, notice: String::new(), fit: false, glow: None, renaming: None, scope: Scope::All, marked: [[false; 6]; 6], gallery: None, chosen: None, type_name: String::new(), gamebanana: false, frames: vec![], frame: 0, playing: false, fps: 8, ticked: 0.0, cache: vec![], zip: None, names: vec![], skip: Default::default(), preview: Default::default(), look: Default::default(), fast: None, edit: Default::default(), dev_code: String::new(), team: 0 }
     }
@@ -290,7 +332,52 @@ fn read_frame(path: &std::path::Path) -> Result<anim::Frame, String> {
 
 fn rgb32(c: u32) -> Color32 { let [_, r, g, b] = c.to_be_bytes(); Color32::from_rgb(r, g, b) }
 
+fn session_file() -> std::path::PathBuf { pcode::data_root().join("session.json") }
+
 impl App {
+    fn restore_session(&mut self) {
+        let Some((tabs, current, locked)) = std::fs::read_to_string(session_file()).ok()
+            .and_then(|t| serde_json::from_str(&t).ok()).and_then(|v| session::parse(&v)) else { return };
+        (self.tabs, self.current, self.locked) = (tabs, current, locked);
+    }
+
+    /// Escribe solo si algo cambió, y nunca a mitad de un arrastre.
+    fn autosave(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.pointer.any_down()) { return; }
+        let now = session::snapshot(&self.tabs, self.current, self.locked);
+        if now == self.saved { return; }
+        let _ = std::fs::create_dir_all(pcode::data_root());
+        if pcode::write_json(&session_file(), &now).is_ok() { self.saved = now; }
+    }
+
+    fn export_gif(&mut self) {
+        let tab = &mut self.tabs[self.current];
+        let (seed, now) = (tab.seed(), sprite::flat(tab.history()));
+        let frames: Vec<_> = self.frames.iter().enumerate().map(|(i, f)| {
+            let over = self.zip.as_ref().and_then(|_| self.names.get(i)).and_then(|n| self.preview.over.get(n)).cloned();
+            (f.img.clone(), f.svg.clone(), over)
+        }).collect();
+        let (outline, fps) = (self.outline, self.fps);
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let total = frames.len();
+            let done = frames.into_iter().enumerate().map(|(i, (mut img, svg, over))| {
+                let _ = tx.send((format!("GIF {}/{total}", i + 1), false));
+                match svg {
+                    Some(text) => img = svg::raster(&sprite::recolor_svg_over(&text, &seed, &now, over.as_ref()))?,
+                    None => sprite::recolor(&mut img, &seed, &now),
+                }
+                sprite::outline(&mut img, outline);
+                Ok(img)
+            }).collect::<Result<Vec<_>, String>>()
+                .and_then(|images| gifout::encode(&images, fps))
+                .and_then(|data| io::save_as("animacion", "gif", data).map_err(|e| e.to_string()));
+            let _ = tx.send((done.map_or_else(|e| e, |p| format!("{} {}", tr("Saved"), p.display())), true));
+        });
+        self.progress.clear();
+        self.task = Some(Task::Batch(rx));
+    }
+
     /// Intercambia el sprite activo con el guardado en la tab actual.
     fn swap_view(&mut self) {
         let view = &mut self.tabs[self.current].view;
@@ -322,7 +409,7 @@ impl App {
     fn open_files(&mut self, mut paths: Vec<std::path::PathBuf>) {
         if let [p] = paths.as_slice() {
             if ziptools::is_swf(p) || p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) {
-                match self.open_zip(&p.clone()) { Ok(()) => remember(p), Err(e) => self.status = e }
+                self.open_zip(p.clone());
                 return;
             }
         }
@@ -372,21 +459,16 @@ impl App {
         }).map(|f| f.0.clone()).collect()
     }
 
-    /// Los SVG del ZIP como animación (hasta 500 cuadros).
-    fn open_zip(&mut self, path: &std::path::Path) -> Result<(), String> {
-        let files = ziptools::open(path)?;
-        let mut names: Vec<std::path::PathBuf> = files.iter().filter(|f| ziptools::is_svg(&f.0)).map(|f| f.0.clone().into()).collect();
-        anim::sort(&mut names);
-        let total = names.len();
-        let mut frames = vec![];
-        let mut shown_names = vec![];
-        for name in names.iter().take(500) {
-            let Some((_, data)) = files.iter().find(|f| std::path::Path::new(&f.0) == name) else { continue };
-            let text = String::from_utf8(data.clone()).map_err(|e| e.to_string())?;
-            frames.push(anim::Frame { img: svg::raster(&text)?, svg: Some(text) });
-            shown_names.push(name.to_string_lossy().into_owned());
-        }
-        if frames.is_empty() { return Err("El ZIP no tiene SVG".into()); }
+    fn open_zip(&mut self, path: std::path::PathBuf) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let source = path.clone();
+        std::thread::spawn(move || { let _ = tx.send(read_zip(&source)); });
+        self.progress = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        self.task = Some(Task::Open(path, rx));
+    }
+
+    fn show_zip(&mut self, path: &std::path::Path, loaded: Loaded) {
+        let Loaded { files, frames, names: shown_names, total } = loaded;
         self.zip = Some(path.to_path_buf());
         self.names = shown_names;
         self.skip.clear();
@@ -410,7 +492,27 @@ impl App {
             self.preview.relevant = relevant;
         }
         if total > 500 { self.status = format!("Vista previa: 500 de {total}; Export ZIP incluye todos"); }
-        Ok(())
+    }
+
+    fn poll_task(&mut self) {
+        use std::sync::mpsc::TryRecvError::{Disconnected, Empty};
+        match self.task.take() {
+            Some(Task::Open(path, rx)) => match rx.try_recv() {
+                Ok(Ok(loaded)) => { self.show_zip(&path, loaded); remember(&path); }
+                Ok(Err(e)) => self.status = e,
+                Err(Empty) => self.task = Some(Task::Open(path, rx)),
+                Err(Disconnected) => self.status = "No se pudo abrir el archivo".into(),
+            },
+            Some(Task::Batch(rx)) => loop {
+                match rx.try_recv() {
+                    Ok((msg, true)) => { self.status = msg; break; }
+                    Ok((msg, false)) => self.progress = msg,
+                    Err(Empty) => { self.task = Some(Task::Batch(rx)); break; }
+                    Err(Disconnected) => { self.status = "El lote se interrumpió".into(); break; }
+                }
+            },
+            None => {}
+        }
     }
 
     fn export_zip(&mut self) -> Result<String, String> {
@@ -453,7 +555,7 @@ impl App {
         let out = swfshapes::recolor_into(&bytes, &seed, &now, &only, &self.preview.over)?;
         if out == bytes { return Err("Ninguna shape cambió".into()); }
         // copia previa: se escribe sobre el SWF elegido
-        std::fs::copy(&target, target.with_extension("swf.bak")).map_err(|e| e.to_string())?;
+        backup(&target).map_err(|e| e.to_string())?;
         std::fs::write(&target, out).map_err(|e| e.to_string())?;
         Ok(format!("Inyectado en {}", target.display()))
     }
@@ -533,12 +635,12 @@ impl App {
         let mut img = self.sprite.clone()?;
         let tab = &mut self.tabs[self.current];
         let seed = tab.seed();
-        let mut now = sprite::flat(tab.history());
+        let mut now = if self.original { seed.clone() } else { sprite::flat(tab.history()) };
         if let Some(c) = flip.and_then(|i| now.get_mut(i)) { *c ^= 0x808080; }
         match &self.svg {
             // en SVG se cambian los colores del texto antes de rasterizar
             Some(text) => img = {
-                let over = self.zip.as_ref().and_then(|_| self.names.get(self.frame)).and_then(|n| self.preview.over.get(n));
+                let over = self.zip.as_ref().filter(|_| !self.original).and_then(|_| self.names.get(self.frame)).and_then(|n| self.preview.over.get(n));
                 svg::raster_scaled(&sprite::recolor_svg_over(text, &seed, &now, over), self.sharp, self.sharp_limit()).ok()?
             },
             None => sprite::recolor(&mut img, &seed, &now),
@@ -1045,7 +1147,13 @@ impl App {
                     if let Some(folder) = rfd::FileDialog::new().pick_folder() {
                         let tab = &mut self.tabs[self.current];
                         let (seed, now) = (tab.seed(), sprite::flat(tab.history()));
-                        self.status = batch_recolor(&p, &folder, &seed, &now);
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        std::thread::spawn(move || {
+                            let msg = batch_recolor(&p, &folder, &seed, &now, |i| { let _ = tx.send((format!("{i}/{}", p.len()), false)); });
+                            let _ = tx.send((msg, true));
+                        });
+                        self.progress.clear();
+                        self.task = Some(Task::Batch(rx));
                     }
                 }
             }
@@ -1086,6 +1194,8 @@ impl App {
                 }
                 });
             }
+            if self.sprite.is_some() { ui.toggle_value(&mut self.original, tr("Show original")); }
+            if self.frames.len() > 1 && ui.button(tr("Export GIF")).clicked() { self.export_gif(); }
             if ui.button(tr("Clear")).clicked() { self.sprite = None; self.svg = None; self.texture = None; self.frames.clear(); self.zip = None; self.frame = 0; self.shown.clear(); self.chosen = None; }
         });
 
@@ -1118,7 +1228,7 @@ impl App {
         key.extend([self.outline, self.tabs[self.current].kind as u32, self.preview.rev]);
         key.extend(self.tabs[self.current].seed());
         // las celdas extra no pintan nada en el sprite
-        let slot = self.glow.filter(|&(r, c)| !grid::is_extra(r, c))
+        let slot = self.glow.filter(|&(r, c)| !self.original && !grid::is_extra(r, c))
             .map(|(r, c)| (0..r * 6 + c).filter(|i| !grid::is_extra(i / 6, i % 6)).count());
         key.push(slot.map_or(0, |i| i as u32 + 1));
         // en pasos de 0,5 para no volver a rasterizar con cada movimiento del zoom
@@ -1126,6 +1236,7 @@ impl App {
             (self.zoom * ui.ctx().pixels_per_point() * 2.0).ceil().clamp(2.0, 16.0) / 2.0
         };
         key.push(self.sharp.to_bits());
+        key.push(u32::from(self.original));
         // cada cuadro se pinta una vez; cualquier cambio de paleta vacía la caché
         if key != self.shown { self.cache.clear(); self.shown = key; }
         let at = if self.frames.is_empty() { 0 } else { self.frame };
@@ -1175,6 +1286,20 @@ impl eframe::App for App {
         if let Some(msg) = self.update.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.notice = msg;
             self.update = None;
+        }
+        self.poll_task();
+        if self.task.is_some() {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                ui.centered_and_justified(|ui| {
+                    ui.vertical_centered(|ui| {
+                        ui.add_space(ui.available_height() / 2.0 - 30.0);
+                        ui.spinner();
+                        ui.label(&self.progress);
+                    });
+                });
+            });
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+            return;
         }
         if !ctx.wants_keyboard_input() {
             use egui::{Key, Modifiers};
@@ -1250,6 +1375,7 @@ impl eframe::App for App {
             egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| self.grid(ui));
         });
         self.chosen_window(ctx);
+        self.autosave(ctx);
         if let Some(fast) = &mut self.fast {
             // sin paleta: se ven con sus colores originales
             let palette = preview::Palette { key: &[], seed: &[], now: &[] };
@@ -1295,7 +1421,9 @@ fn main() -> eframe::Result {
             let _ = up_tx.send(msg);
             ctx.request_repaint();
         });
-        Ok(Box::new(App { look: appearance::Appearance::load(&cc.egui_ctx), sync: Some(rx), update: Some(up_rx), ..App::default() }))
+        let mut app = App { look: appearance::Appearance::load(&cc.egui_ctx), sync: Some(rx), update: Some(up_rx), ..App::default() };
+        app.restore_session();
+        Ok(Box::new(app))
     }))
 }
 
@@ -1312,5 +1440,23 @@ mod moving {
         move_cell(&mut tab, (0, 1), (3, 2));
         assert_eq!(pairs(&mut tab), before);
         assert_eq!(tab.history().now[3][2], Some(0xFFFAC1));
+    }
+}
+
+#[cfg(test)]
+mod backups {
+    use super::*;
+    #[test]
+    fn second_backup_keeps_the_original() {
+        let dir = std::env::temp_dir().join(format!("azu-inject-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let swf = dir.join("a.swf");
+        std::fs::write(&swf, "original").unwrap();
+        backup(&swf).unwrap();
+        std::fs::write(&swf, "inyectado").unwrap();
+        backup(&swf).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("a.swf.bak")).unwrap(), "original");
+        assert_eq!(std::fs::read_to_string(dir.join("a.swf.bak2")).unwrap(), "inyectado");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

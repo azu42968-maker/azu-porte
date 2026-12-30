@@ -459,6 +459,7 @@ dependencies = [
  "ab_glyph",
  "eframe",
  "flate2",
+ "gif",
  "image",
  "minisign-verify",
  "resvg",

@@ -10,6 +10,7 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 resvg = "0.45"
 serde_json = { version = "1", features = ["preserve_order"] }
 flate2 = "1"
+gif = "0.13"
 ab_glyph = "0.2.33"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 serde = "1"

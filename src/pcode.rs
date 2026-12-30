@@ -11,11 +11,19 @@ pub const TARGETS: [(u64, &str); 16] = [(32, "Soul Fire"), (33, "Synthwave"), (3
 /// Todos los colores del juego; el pushbyte es la posición + 1.
 pub const ALL: [&str; 64] = ["Blue", "Yellow", "Green", "Brown", "Purple", "Orange", "Cyan", "Sunset", "Gray", "Pink", "Red", "In Love", "Heartfelt", "Lucky Clover", "Clover Patch", "Verdant Bloom", "Hibiscus", "OG", "Raven Honor", "Bifrost", "Art Deco", "Blood Moon", "Heatwave", "Pool Party", "Home Team", "Team Reunion", "Haunting", "Ghoulish", "Gala", "Winter Holiday", "Holly Jolly", "Soul Fire", "Synthwave", "Frozen Forest", "Coat of Lions", "Starlight", "Willow Leaves", "Pact of Poison", "Darkheart", "Armageddon", "Kirakira", "Ancient Curse", "Neon Hanafuda", "Dragon Fire", "tint glass", "White", "Black", "Skyforged", "Goldforged", "Crystalforged", "RGB", "CMYK", "Blacklight", "Community V1", "Community V2", "Community V3", "ES", "ES 2", "ES 3", "ES 4", "ES 5", "ES 6", "ES 7", "Guild"];
 
-pub fn dev_mode() -> bool { data_root().join("dev_mode.flag").exists() }
+/// SHA-1 del código. El archivo guarda el código escrito: así no valen los flags antiguos.
+const DEV_HASH: &str = "72b4bd52586e8ff88c3102413dc9ab21de4f1aa5";
+
+fn is_code(text: &str) -> bool {
+    use sha1::{Digest, Sha1};
+    Sha1::digest(text.trim()).iter().map(|b| format!("{b:02x}")).collect::<String>() == DEV_HASH
+}
+
+pub fn dev_mode() -> bool { std::fs::read_to_string(data_root().join("dev_mode.flag")).is_ok_and(|t| is_code(&t)) }
 
 pub fn unlock_dev(code: &str) -> Result<(), String> {
-    if code.trim() != "200922" { return Err("Código incorrecto".into()); }
-    std::fs::create_dir_all(data_root()).and_then(|_| std::fs::write(data_root().join("dev_mode.flag"), "1")).map_err(|e| e.to_string())
+    if !is_code(code) { return Err("Código incorrecto".into()); }
+    std::fs::create_dir_all(data_root()).and_then(|_| std::fs::write(data_root().join("dev_mode.flag"), code.trim())).map_err(|e| e.to_string())
 }
 
 /// Destinos que se pueden elegir: con modo developer, todos.
@@ -109,5 +117,15 @@ mod compare {
         let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string("/tmp/in.json").unwrap()).unwrap();
         let out = super::build(&v[0], v[1].as_object().unwrap(), v[2].as_object().unwrap()).unwrap();
         assert_eq!(out, std::fs::read_to_string("/tmp/py.pcode").unwrap());
+    }
+}
+
+#[cfg(test)]
+mod dev_code {
+    #[test]
+    fn old_flags_no_longer_unlock() {
+        assert!(!super::is_code("1"));
+        assert!(!super::is_code(""));
+        assert!(!super::is_code(super::DEV_HASH));
     }
 }

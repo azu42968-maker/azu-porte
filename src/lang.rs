@@ -158,6 +158,8 @@ The installation stopped before finishing|La instalación se interrumpió sin te
 Restored|Restaurado
 The game already had a SWF without colours; the old backup was not restored|El juego ya tenía un SWF sin colores; no se restauró la copia vieja
 No backup found|No hay copia de seguridad
+Show original|Ver original
+Export GIF|Exportar GIF
 No colours to update|No hay colores que actualizar
 Not installed|No está instalado
 The game is modified and there is no clean backup; verify the files in Steam|El juego está modificado y no hay copia limpia; verifica los archivos en Steam
