@@ -5,11 +5,11 @@ use std::path::{Path, PathBuf};
 
 /// Destinos permitidos (pushbyte, nombre), igual que la app sin modo developer.
 pub const TARGETS: [(u64, &str); 16] = [(32, "Soul Fire"), (33, "Synthwave"), (34, "Frozen Forest"), (35, "Coat of Lions"),
-    (36, "Starlight"), (37, "Willow Leaves"), (38, "Pact of Poison"), (39, "Darkheart"), (40, "Armageddon"), (41, "Kirakira"),
-    (42, "Ancient Curse"), (43, "Neon Hanafuda"), (44, "Dragon Fire"), (45, "tint glass"), (51, "RGB"), (52, "CMYK")];
+    (36, "Starlight"), (37, "Willow Leaves"), (38, "Pact of Poison"), (39, "Darkheart"), (40, "Armageddon"), (41, "Kira-kira"),
+    (42, "Ancient Curse"), (43, "Neon Hanafuda"), (44, "Dragonfire"), (45, "Stained Glass"), (51, "RGB"), (52, "CMYK")];
 
 /// Todos los colores del juego; el pushbyte es la posición + 1.
-pub const ALL: [&str; 64] = ["Blue", "Yellow", "Green", "Brown", "Purple", "Orange", "Cyan", "Sunset", "Gray", "Pink", "Red", "In Love", "Heartfelt", "Lucky Clover", "Clover Patch", "Verdant Bloom", "Hibiscus", "OG", "Raven Honor", "Bifrost", "Art Deco", "Blood Moon", "Heatwave", "Pool Party", "Home Team", "Team Reunion", "Haunting", "Ghoulish", "Gala", "Winter Holiday", "Holly Jolly", "Soul Fire", "Synthwave", "Frozen Forest", "Coat of Lions", "Starlight", "Willow Leaves", "Pact of Poison", "Darkheart", "Armageddon", "Kirakira", "Ancient Curse", "Neon Hanafuda", "Dragon Fire", "tint glass", "White", "Black", "Skyforged", "Goldforged", "Crystalforged", "RGB", "CMYK", "Blacklight", "Community V1", "Community V2", "Community V3", "ES", "ES 2", "ES 3", "ES 4", "ES 5", "ES 6", "ES 7", "Guild"];
+pub const ALL: [&str; 64] = ["Blue", "Yellow", "Green", "Brown", "Purple", "Orange", "Cyan", "Sunset", "Grey", "Pink", "Red", "Lovestruck", "Heartfelt", "Lucky Clover", "Clover Patch", "Verdant Bloom", "Hibiscus", "Charged OG", "Raven's Honor", "Bifrost", "Art Deco", "Blood Moon", "Heatwave", "Pool Party", "Home Team", "Home Team Reunion", "Haunting", "Ghoulish", "Gala", "Winter Holiday", "Holly Jolly", "Soul Fire", "Synthwave", "Frozen Forest", "Coat of Lions", "Starlight", "Willow Leaves", "Pact of Poison", "Darkheart", "Armageddon", "Kira-kira", "Ancient Curse", "Neon Hanafuda", "Dragonfire", "Stained Glass", "White", "Black", "Skyforged", "Goldforged", "Crystalforged", "RGB", "CMYK", "Blacklight", "Community Colors", "Community Colors v.2", "Community Colors v.3", "Esports", "Esports v.2", "Esports v.3", "Esports v.4", "Esports v.5", "Esports v.6", "Esports v.7", "Guild Colors"];
 
 /// SHA-1 del código. El archivo guarda el código escrito: así no valen los flags antiguos.
 const DEV_HASH: &str = "72b4bd52586e8ff88c3102413dc9ab21de4f1aa5";
