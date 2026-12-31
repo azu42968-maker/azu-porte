@@ -129,3 +129,16 @@ On Linux, make it executable: `chmod +x azu-native`.
 - **Change folder / Auto-detect**: Settings: choose or find the Brawlhalla folder.
 - **Open SpriteTypes / Open GameBanana**: Open those folders.
 - **Unlock**: Developer mode code.
+
+## Shortcuts and extras
+
+- **Space (hold)**: Shows the palette from before the last change, without editing the current one.
+- **Feel lost? Check the tutorial**: At the top; opens this guide.
+- **Ctrl + Z / Ctrl + Y**: Undo and redo.
+- **Ctrl + C / Ctrl + V**: Copies or pastes the Hex code of the chosen cell.
+- **Highlight and pick**: Click a cell to highlight it on the sprite; click the sprite to pick its colour.
+- **Sprite window**: Zoom, Fit and Outline; Show sprite opens it again.
+- **Animations**: Choose the frame and FPS, and play it.
+- **Language**: Español or English, at the top.
+- **Customize**: Text and background colours, background image, font, no effects and reset.
+- **Developer mode**: Adds the Default target and the Team colors panel.

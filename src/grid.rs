@@ -46,6 +46,8 @@ impl History {
         }
     }
     pub fn past(&self) -> &[Palette] { &self.past }
+    /// La paleta de antes del último cambio, sin tocar nada.
+    pub fn previous(&self) -> Option<History> { self.past.last().map(|p| Self::with(*p)) }
     /// Vuelve al paso `i` del historial (deshace hasta llegar).
     pub fn jump(&mut self, i: usize) {
         while self.past.len() > i { self.undo(); }

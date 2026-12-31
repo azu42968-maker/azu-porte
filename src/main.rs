@@ -240,6 +240,8 @@ fn read_zip(path: &std::path::Path) -> Result<Loaded, String> {
 }
 
 struct App {
+    /// Espacio pulsado: se muestra la paleta anterior.
+    peek: bool,
     original: bool,
     /// Lo último que se autoguardó.
     saved: serde_json::Value,
@@ -296,7 +298,7 @@ struct App {
 
 impl Default for App {
     fn default() -> Self {
-        Self { original: false, saved: Default::default(), task: None, progress: String::new(), tabs: vec![Tab::new()], current: 0, selected: (0, 2), picking: None, tint: [78, 150, 171],
+        Self { peek: false, original: false, saved: Default::default(), task: None, progress: String::new(), tabs: vec![Tab::new()], current: 0, selected: (0, 2), picking: None, tint: [78, 150, 171],
             intensity: 1.0, code: String::new(), status: String::new(), sprite: None, texture: None,
             shown: vec![], zoom: 1.0, sharp: 1.0, outline: 0, svg: None, job: None, target: 32, locked: [false; 6], sync: None, update: None, notice: String::new(), fit: false, glow: None, renaming: None, scope: Scope::All, marked: [[false; 6]; 6], gallery: None, chosen: None, type_name: String::new(), gamebanana: false, frames: vec![], frame: 0, playing: false, fps: 8, ticked: 0.0, cache: vec![], zip: None, names: vec![], skip: Default::default(), preview: Default::default(), look: Default::default(), fast: None, edit: Default::default(), dev_code: String::new(), team: 0 }
     }
@@ -635,7 +637,11 @@ impl App {
         let mut img = self.sprite.clone()?;
         let tab = &mut self.tabs[self.current];
         let seed = tab.seed();
-        let mut now = if self.original { seed.clone() } else { sprite::flat(tab.history()) };
+        let peek = self.peek;
+        let mut now = if self.original { seed.clone() } else {
+            let h = tab.history();
+            match h.previous().filter(|_| peek) { Some(old) => sprite::flat(&old), None => sprite::flat(h) }
+        };
         if let Some(c) = flip.and_then(|i| now.get_mut(i)) { *c ^= 0x808080; }
         match &self.svg {
             // en SVG se cambian los colores del texto antes de rasterizar
@@ -838,6 +844,9 @@ impl App {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.menu_button(tr("Donate"), |ui| { ui.hyperlink_to("PayPal ↗", "https://www.paypal.com/paypalme/osoreo"); });
                 self.look.menu(ui);
+                let guide = if lang::ENGLISH.load(std::sync::atomic::Ordering::Relaxed) { "blob/main/README.en.md" } else { "#readme" };
+                let sep = if guide.starts_with('#') { "" } else { "/" };
+                ui.hyperlink_to(tr("Feel lost? Check the tutorial"), format!("https://github.com/azu42968-maker/azu-porte{sep}{guide}"));
             });
         });
     }
@@ -971,6 +980,7 @@ impl App {
         let side = ((ui.available_width() - 150.0) / 6.0).min((ui.available_height() - 140.0) / 4.8).clamp(44.0, 104.0);
         let mut moved = None;
         let h = self.tabs[self.current].history();
+        let shown = h.previous().filter(|_| self.peek).map_or(h.now, |old| old.now);
         let pad = ((ui.available_width() - 110.0 - 6.0 * (side + 8.0)) / 2.0).max(0.0);
         ui.horizontal(|ui| { ui.add_space(pad); egui::Grid::new("grid").spacing([8.0, 8.0]).show(ui, |ui| {
             ui.label("");
@@ -979,7 +989,7 @@ impl App {
             for (r, row) in ROWS.iter().enumerate() {
                 ui.toggle_value(&mut self.locked[r], tr(row)).on_hover_text(tr("Lock row"));
                 for c in 0..6 {
-                    let Some(rgb) = h.now[r][c] else { ui.label(""); continue };
+                    let Some(rgb) = shown[r][c] else { ui.label(""); continue };
                     let width = if self.selected == (r, c) { 3.0 } else if self.marked[r][c] { 2.0 } else if self.picking.is_some_and(|p| p.1 == Some((r, c))) { 1.0 } else { 0.0 };
                     let cell = egui::Button::new("").fill(rgb32(rgb)).min_size(egui::vec2(side, side * 0.8))
                         .stroke(egui::Stroke::new(width, ui.visuals().strong_text_color()))
@@ -1228,7 +1238,7 @@ impl App {
         key.extend([self.outline, self.tabs[self.current].kind as u32, self.preview.rev]);
         key.extend(self.tabs[self.current].seed());
         // las celdas extra no pintan nada en el sprite
-        let slot = self.glow.filter(|&(r, c)| !self.original && !grid::is_extra(r, c))
+        let slot = self.glow.filter(|&(r, c)| !self.original && !self.peek && !grid::is_extra(r, c))
             .map(|(r, c)| (0..r * 6 + c).filter(|i| !grid::is_extra(i / 6, i % 6)).count());
         key.push(slot.map_or(0, |i| i as u32 + 1));
         // en pasos de 0,5 para no volver a rasterizar con cada movimiento del zoom
@@ -1237,6 +1247,7 @@ impl App {
         };
         key.push(self.sharp.to_bits());
         key.push(u32::from(self.original));
+        key.push(u32::from(self.peek));
         // cada cuadro se pinta una vez; cualquier cambio de paleta vacía la caché
         if key != self.shown { self.cache.clear(); self.shown = key; }
         let at = if self.frames.is_empty() { 0 } else { self.frame };
@@ -1301,7 +1312,10 @@ impl eframe::App for App {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
             return;
         }
-        if !ctx.wants_keyboard_input() {
+        let typing = ctx.wants_keyboard_input();
+        // se consume la pulsación para que no active el botón que tenga el foco
+        self.peek = !typing && ctx.input_mut(|i| { i.consume_key(egui::Modifiers::NONE, egui::Key::Space); i.key_down(egui::Key::Space) });
+        if !typing {
             use egui::{Key, Modifiers};
             let (redo, undo) = ctx.input_mut(|i| (
                 i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z) || i.consume_key(Modifiers::COMMAND, Key::Y),

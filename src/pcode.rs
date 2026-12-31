@@ -28,7 +28,8 @@ pub fn unlock_dev(code: &str) -> Result<(), String> {
 
 /// Destinos que se pueden elegir: con modo developer, todos.
 pub fn targets(dev: bool) -> Vec<(u64, &'static str)> {
-    if dev { (1..).zip(ALL).collect() } else { TARGETS.to_vec() }
+    // 0 es el color por defecto del juego; solo con modo developer
+    if dev { std::iter::once((0, "Default")).chain((1..).zip(ALL)).collect() } else { TARGETS.to_vec() }
 }
 
 pub fn data_root() -> PathBuf {
@@ -127,5 +128,15 @@ mod dev_code {
         assert!(!super::is_code("1"));
         assert!(!super::is_code(""));
         assert!(!super::is_code(super::DEV_HASH));
+    }
+}
+
+#[cfg(test)]
+mod default_slot {
+    #[test]
+    fn only_developers_get_pushbyte_zero() {
+        assert_eq!(super::targets(true)[0], (0, "Default"));
+        assert_eq!(super::targets(true)[1], (1, "Blue"));
+        assert!(super::targets(false).iter().all(|t| t.0 != 0));
     }
 }
