@@ -83,6 +83,11 @@ fn run(ui: &mut egui::Ui, h: &mut History, at: (Scope, (usize, usize), Mask, [bo
     }
 }
 
+/// La siguiente celda con color en esa dirección; da la vuelta al llegar al borde.
+fn step(grid: &[[Option<u32>; 6]; 6], (r, c): (usize, usize), dr: usize, dc: usize) -> (usize, usize) {
+    (1..=6).map(|i| ((r + dr * i) % 6, (c + dc * i) % 6)).find(|&(r, c)| grid[r][c].is_some()).unwrap_or((r, c))
+}
+
 /// Herramientas que después piden elegir celdas.
 fn pick(ui: &mut egui::Ui, picking: &mut Option<(Tool, Option<(usize, usize)>)>, name: &str, tool: Tool) {
     let on = picking.is_some_and(|p| std::mem::discriminant(&p.0) == std::mem::discriminant(&tool));
@@ -240,6 +245,7 @@ fn read_zip(path: &std::path::Path) -> Result<Loaded, String> {
 }
 
 struct App {
+    next_tab: bool,
     /// Espacio pulsado: se muestra la paleta anterior.
     peek: bool,
     original: bool,
@@ -298,7 +304,7 @@ struct App {
 
 impl Default for App {
     fn default() -> Self {
-        Self { peek: false, original: false, saved: Default::default(), task: None, progress: String::new(), tabs: vec![Tab::new()], current: 0, selected: (0, 2), picking: None, tint: [78, 150, 171],
+        Self { next_tab: false, peek: false, original: false, saved: Default::default(), task: None, progress: String::new(), tabs: vec![Tab::new()], current: 0, selected: (0, 2), picking: None, tint: [78, 150, 171],
             intensity: 1.0, code: String::new(), status: String::new(), sprite: None, texture: None,
             shown: vec![], zoom: 1.0, sharp: 1.0, outline: 0, svg: None, job: None, target: 32, locked: [false; 6], sync: None, update: None, notice: String::new(), fit: false, glow: None, renaming: None, scope: Scope::All, marked: [[false; 6]; 6], gallery: None, chosen: None, type_name: String::new(), gamebanana: false, frames: vec![], frame: 0, playing: false, fps: 8, ticked: 0.0, cache: vec![], zip: None, names: vec![], skip: Default::default(), preview: Default::default(), look: Default::default(), fast: None, edit: Default::default(), dev_code: String::new(), team: 0 }
     }
@@ -337,6 +343,34 @@ fn rgb32(c: u32) -> Color32 { let [_, r, g, b] = c.to_be_bytes(); Color32::from_
 fn session_file() -> std::path::PathBuf { pcode::data_root().join("session.json") }
 
 impl App {
+    /// Flechas o IJKL: mover. H/S/B: tono, saturación y brillo (con Shift, al revés). G: gris. N: invertir (negativo). 1/2/3: alcance.
+    fn color_keys(&mut self, ctx: &egui::Context) {
+        use egui::{Key, Modifiers};
+        let pressed = |m: Modifiers, k: Key| ctx.input_mut(|i| i.consume_key(m, k));
+        for (arrow, letter, dr, dc) in [(Key::ArrowUp, Key::I, 5, 0), (Key::ArrowDown, Key::K, 1, 0), (Key::ArrowLeft, Key::J, 0, 5), (Key::ArrowRight, Key::L, 0, 1)] {
+            if pressed(Modifiers::NONE, arrow) || pressed(Modifiers::NONE, letter) {
+                self.selected = step(&self.tabs[self.current].history().now, self.selected, dr, dc);
+            }
+        }
+        for (key, scope) in [(Key::Num1, Scope::Selected), (Key::Num2, Scope::Row), (Key::Num3, Scope::All)] {
+            if pressed(Modifiers::NONE, key) { self.scope = scope; }
+        }
+        let k = f64::from(self.intensity);
+        // Shift primero: consume_key sin modificadores también acepta Shift
+        let tools = [
+            (Modifiers::SHIFT, Key::H, Tool::Hue(-15.0)), (Modifiers::NONE, Key::H, Tool::Hue(15.0)),
+            (Modifiers::SHIFT, Key::S, Tool::Sat(-15.0 * k)), (Modifiers::NONE, Key::S, Tool::Sat(15.0 * k)),
+            (Modifiers::SHIFT, Key::B, Tool::Bright(-18.0 * k)), (Modifiers::NONE, Key::B, Tool::Bright(18.0 * k)),
+            (Modifiers::NONE, Key::G, Tool::GreyCol), (Modifiers::NONE, Key::N, Tool::Invert),
+        ];
+        for (m, key, tool) in tools {
+            if pressed(m, key) {
+                let (scope, sel, marked, locked) = (self.scope, self.selected, self.marked, self.locked);
+                apply_scoped(self.tabs[self.current].history(), tool, scope, sel, &marked, locked);
+            }
+        }
+    }
+
     fn restore_session(&mut self) {
         let Some((tabs, current, locked)) = std::fs::read_to_string(session_file()).ok()
             .and_then(|t| serde_json::from_str(&t).ok()).and_then(|v| session::parse(&v)) else { return };
@@ -1289,6 +1323,15 @@ impl App {
 }
 
 impl eframe::App for App {
+    /// Ctrl+Tab se quita antes de que egui lo use para mover el foco (eso bloquearía los demás atajos).
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, input: &mut egui::RawInput) {
+        input.events.retain(|e| {
+            let tab = matches!(e, egui::Event::Key { key: egui::Key::Tab, pressed: true, modifiers, .. } if modifiers.command);
+            self.next_tab |= tab;
+            !tab
+        });
+    }
+
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         if let Some(msg) = self.sync.as_ref().and_then(|rx| rx.try_recv().ok()) {
             if !msg.is_empty() { self.status = msg; }
@@ -1322,6 +1365,22 @@ impl eframe::App for App {
                 i.consume_key(Modifiers::COMMAND, Key::Z)));
             if redo { self.tabs[self.current].history().redo(); }
             if undo { self.tabs[self.current].history().undo(); }
+            let next = std::mem::take(&mut self.next_tab);
+            let [open, gallery, new_tab, close] = ctx.input_mut(|i| [Key::O, Key::P, Key::T, Key::W].map(|k| i.consume_key(Modifiers::COMMAND, k)));
+            if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::O)) && self.sprite.is_some() { self.original = !self.original; }
+            if open {
+                if let Some(p) = rfd::FileDialog::new().add_filter("Sprite", &["png", "svg", "zip", "swf"]).pick_files() { self.open_files(p); }
+            }
+            if gallery { self.gallery = Some(gallery::Gallery::open(prerenders::dir(self.tabs[self.current].kind), ctx.clone())); }
+            if new_tab { self.swap_view(); self.tabs.push(Tab::new()); self.enter(self.tabs.len() - 1); }
+            if close && self.tabs.len() > 1 {
+                self.swap_view();
+                self.tabs.remove(self.current);
+                self.enter(self.current.min(self.tabs.len() - 1));
+            }
+            if next && self.tabs.len() > 1 { self.swap_view(); self.enter((self.current + 1) % self.tabs.len()); }
+            // con Ctrl no: esas combinaciones son otros atajos
+            if !ctx.input(|i| i.modifiers.command) { self.color_keys(ctx); }
             let (r, c) = self.selected;
             let (marked, locked) = (self.marked, self.locked);
             let h = self.tabs[self.current].history();
@@ -1472,5 +1531,17 @@ mod backups {
         assert_eq!(std::fs::read_to_string(dir.join("a.swf.bak")).unwrap(), "original");
         assert_eq!(std::fs::read_to_string(dir.join("a.swf.bak2")).unwrap(), "inyectado");
         std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod keys {
+    #[test]
+    fn arrows_skip_empty_cells() {
+        let mut g = [[Some(1); 6]; 6];
+        (g[0][0], g[0][4], g[0][5]) = (None, None, None);
+        assert_eq!(super::step(&g, (0, 3), 0, 1), (0, 1));
+        assert_eq!(super::step(&g, (0, 1), 0, 5), (0, 3));
+        assert_eq!(super::step(&g, (0, 1), 1, 0), (1, 1));
     }
 }

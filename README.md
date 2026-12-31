@@ -135,7 +135,14 @@ En Linux, da permiso de ejecución: `chmod +x azu-native`.
 - **Espacio (mantener)**: Muestra la paleta de antes del último cambio, sin modificar la actual.
 - **¿Te perdiste? Mira el tutorial**: Arriba; abre esta guía.
 - **Ctrl + Z / Ctrl + Y**: Deshacer y rehacer.
+- **Flechas / IJKL**: Cambian de celda.
+- **H / S / B**: Suben tono, saturación y brillo; con Shift los bajan.
+- **G / N**: Gris e invertir.
+- **1 / 2 / 3**: Aplicar a selección, fila o todo.
 - **Ctrl + C / Ctrl + V**: Copia o pega el código Hex de la celda elegida.
+- **Ctrl + O / Ctrl + P**: Abrir archivo / PreRenders.
+- **Ctrl + T / Ctrl + W / Ctrl + Tab**: Nueva pestaña, cerrar y siguiente.
+- **O**: Ver original.
 - **Resaltado y selección**: Clic en una celda la resalta en el sprite; clic en el sprite elige su color.
 - **Ventana del sprite**: Zoom, Ajustar y Contorno; Ver sprite la vuelve a abrir.
 - **Animaciones**: Elige el cuadro, los FPS y reprodúcela.

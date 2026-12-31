@@ -135,7 +135,14 @@ On Linux, make it executable: `chmod +x azu-native`.
 - **Space (hold)**: Shows the palette from before the last change, without editing the current one.
 - **Feel lost? Check the tutorial**: At the top; opens this guide.
 - **Ctrl + Z / Ctrl + Y**: Undo and redo.
+- **Arrows / IJKL**: Move between cells.
+- **H / S / B**: Raise hue, saturation and brightness; with Shift they lower them.
+- **G / N**: Grey and invert.
+- **1 / 2 / 3**: Apply to selection, row or all.
 - **Ctrl + C / Ctrl + V**: Copies or pastes the Hex code of the chosen cell.
+- **Ctrl + O / Ctrl + P**: Open a file / PreRenders.
+- **Ctrl + T / Ctrl + W / Ctrl + Tab**: New tab, close and next.
+- **O**: Show original.
 - **Highlight and pick**: Click a cell to highlight it on the sprite; click the sprite to pick its colour.
 - **Sprite window**: Zoom, Fit and Outline; Show sprite opens it again.
 - **Animations**: Choose the frame and FPS, and play it.
