@@ -20,6 +20,7 @@ On Linux, make it executable: `chmod +x azu-native`.
 - **Light mode**: Switches between light and dark.
 - **Customize**: Changes the look of the app.
 - **Donate**: Opens the PayPal link.
+- **Autosave**: Tabs, palettes and locked rows come back on reopening (not the history or the sprite).
 
 ## Scope and picker
 
@@ -105,12 +106,14 @@ On Linux, make it executable: `chmod +x azu-native`.
 
 <img src="docs/img/en/sprite.png" alt="Sprites" width="340">
 
-- **Open**: Opens PNG, SVG, ZIP or SWF.
+- **Open**: Opens PNG, SVG, ZIP or SWF. Shows a waiting indicator while it works.
 - **PreRenders / Add PreRender**: Sprite gallery; add your own PNG.
 - **Copy PNG / Recent**: Copies the view; reopens files.
-- **Batch recolor**: Recolours several SWFs into a folder without overwriting.
+- **Batch recolor**: Recolours several SWFs into a folder without overwriting. Shows a waiting indicator while it works.
 - **Fast export**: Opens SWFs to mark shapes and export them.
 - **Clear**: Closes the sprite.
+- **Show original**: Switches between the original colours and yours.
+- **Export GIF**: Shown for animations; saves the GIF to Downloads.
 - **Save as type**: Saves the palette as your own type (Type menu).
 
 ## With a SWF or ZIP, and Settings
@@ -121,8 +124,8 @@ On Linux, make it executable: `chmod +x azu-native`.
 - **Only shapes that change**: Hides the shapes that don't change.
 - **More options**: Holds the next three options and the SWF colours.
 - **Changed SVG / Original SVG**: SWF: exports changed shapes, or the originals.
-- **Inject into SWF**: Writes changes into another SWF, keeping a .bak copy.
+- **Inject into SWF**: Writes changes into another SWF, first saving a copy (.bak, .bak2…) without overwriting earlier ones.
 - **SWF colours / ZIP colours**: Loads the file's colours into the grid.
 - **Change folder / Auto-detect**: Settings: choose or find the Brawlhalla folder.
 - **Open SpriteTypes / Open GameBanana**: Open those folders.
-- **Unlock**: Developer mode password.
+- **Unlock**: Developer mode code.

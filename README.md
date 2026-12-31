@@ -20,6 +20,7 @@ En Linux, da permiso de ejecución: `chmod +x azu-native`.
 - **Modo claro**: Cambia entre claro y oscuro.
 - **Personalizar**: Cambia el aspecto de la app.
 - **Donate**: Abre el enlace de PayPal.
+- **Autoguardado**: Al reabrir vuelven las pestañas, paletas y filas bloqueadas (no el historial ni el sprite).
 
 ## Alcance y selector
 
@@ -105,12 +106,14 @@ En Linux, da permiso de ejecución: `chmod +x azu-native`.
 
 <img src="docs/img/sprite.png" alt="Sprites" width="340">
 
-- **Abrir**: Abre PNG, SVG, ZIP o SWF (PNG y SVG también se arrastran).
+- **Abrir**: Abre PNG, SVG, ZIP o SWF (PNG y SVG también se arrastran). Mientras trabaja muestra un indicador de espera.
 - **PreRenders / Añadir PreRender**: Galería de sprites; añade tu PNG.
 - **Copiar PNG / Recientes**: Copia la vista; reabre archivos.
-- **Recolorear en lote**: Recolorea varios SWF a una carpeta sin sobrescribir.
+- **Recolorear en lote**: Recolorea varios SWF a una carpeta sin sobrescribir. Mientras trabaja muestra un indicador de espera.
 - **Exportación rápida**: Abre SWF para marcar shapes y exportarlas.
 - **Limpiar**: Cierra el sprite.
+- **Ver original**: Alterna entre los colores originales y los tuyos.
+- **Exportar GIF**: Aparece con animaciones; guarda el GIF en Descargas.
 - **Guardar como tipo**: Guarda la paleta como tipo propio (menú Tipo).
 
 ## Con un SWF o ZIP, y Ajustes
@@ -121,8 +124,8 @@ En Linux, da permiso de ejecución: `chmod +x azu-native`.
 - **Solo las que cambian**: Oculta las shapes que no cambian.
 - **Más opciones**: Contiene las tres opciones siguientes y los colores del SWF.
 - **Changed SVG / Original SVG**: SWF: exporta las shapes que cambian, o las originales.
-- **Inject into SWF**: Escribe los cambios en otro SWF y guarda copia .bak.
+- **Inject into SWF**: Escribe los cambios en otro SWF y guarda una copia antes (.bak, .bak2…) sin sobrescribir las anteriores.
 - **Colores del SWF / Colores del ZIP**: Carga los colores del archivo en la cuadrícula.
 - **Change folder / Auto-detect**: Ajustes: elige o busca la carpeta de Brawlhalla.
 - **Abrir SpriteTypes / Abrir GameBanana**: Abren esas carpetas.
-- **Unlock**: Contraseña del modo desarrollador.
+- **Unlock**: Código del modo desarrollador.
