@@ -17,6 +17,7 @@ mod io;
 mod lang;
 mod palettes;
 mod pcode;
+mod pop;
 mod prerenders;
 mod preview;
 mod schemes;
@@ -699,9 +700,7 @@ impl App {
         let mut clicked = None;
         let (mut open, zoom, fit, outline) = (true, &mut self.zoom, &mut self.fit, &mut self.outline);
         let before = (*zoom, *outline);
-        egui::Window::new(name.as_str()).id(egui::Id::new("chosen-prerender")).open(&mut open)
-            .default_pos([620.0, 140.0]).default_size([420.0, 460.0])
-            .show(ctx, |ui| {
+        pop::window(ctx, "chosen-prerender", name, [420.0, 460.0], &mut open, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.add(egui::Slider::new(zoom, 0.05..=4.0).text(tr("Zoom")));
                     if ui.button(tr("Fit")).clicked() { *fit = true; }
@@ -1356,8 +1355,20 @@ impl eframe::App for App {
             return;
         }
         let typing = ctx.wants_keyboard_input();
+        let mut forwarded = pop::take_keys();
+        // Ctrl+Tab no se reenvía como tecla: egui lo usaría para mover el foco
+        forwarded.retain(|e| {
+            let tab = matches!(e, egui::Event::Key { key: egui::Key::Tab, .. });
+            if let egui::Event::Key { modifiers, .. } = e { self.next_tab |= tab && modifiers.command; }
+            !tab
+        });
+        if !typing { ctx.input_mut(|i| i.events.append(&mut forwarded)); }
         // se consume la pulsación para que no active el botón que tenga el foco
-        self.peek = !typing && ctx.input_mut(|i| { i.consume_key(egui::Modifiers::NONE, egui::Key::Space); i.key_down(egui::Key::Space) });
+        let here = !typing && ctx.input_mut(|i| { i.consume_key(egui::Modifiers::NONE, egui::Key::Space); i.key_down(egui::Key::Space) });
+        let other = pop::space_held();
+        // al soltarlo en otra ventana hace falta un fotograma más para volver
+        if other { ctx.request_repaint(); }
+        self.peek = here || other;
         if !typing {
             use egui::{Key, Modifiers};
             let (redo, undo) = ctx.input_mut(|i| (

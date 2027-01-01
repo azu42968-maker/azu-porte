@@ -149,7 +149,7 @@ impl ColorEdit {
             ctx.load_texture("reference", egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw()), egui::TextureOptions::NEAREST)
         });
         let mut open = true;
-        egui::Window::new(tr("Eyedropper")).open(&mut open).default_size([360.0, 360.0]).show(ctx, |ui| {
+        crate::pop::window(ctx, "eyedropper", &tr("Eyedropper"), [360.0, 360.0], &mut open, |ui| {
             let size = egui::vec2(img.width() as f32, img.height() as f32);
             let zoom = (ui.available_width() / size.x).min(4.0);
             egui::ScrollArea::both().show(ui, |ui| {

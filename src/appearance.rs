@@ -10,6 +10,16 @@ pub fn text2() -> Color32 { let [_, r, g, b] = TITLE.load(Ordering::Relaxed).to_
 const BLUE: u32 = 0x4AA8FF;
 static TITLE: AtomicU32 = AtomicU32::new(BLUE);
 
+/// Selector dentro del propio menú: uno emergente contaría como clic fuera y lo cerraría.
+fn color_section(ui: &mut egui::Ui, name: &str, rgb: &mut [u8; 3]) -> bool {
+    let mut color = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
+    let changed = ui.collapsing(tr(name), |ui| {
+        egui::color_picker::color_picker_color32(ui, &mut color, egui::color_picker::Alpha::Opaque)
+    }).body_returned == Some(true);
+    if changed { *rgb = [color.r(), color.g(), color.b()]; }
+    changed
+}
+
 #[derive(Default)]
 pub struct Appearance { light: bool, fxless: bool, text: Option<[u8; 3]>, background: Option<String>, font: Option<String>, image: Option<egui::TextureHandle> }
 
@@ -104,19 +114,13 @@ impl Appearance {
         let mut changed = false;
         let now = ui.visuals().text_color();
         let mut text = self.text.unwrap_or([now.r(), now.g(), now.b()]);
-        ui.horizontal(|ui| {
-            if ui.color_edit_button_srgb(&mut text).changed() { self.text = Some(text); changed = true; }
-            ui.label(tr("Text"));
-        });
+        if color_section(ui, "Text", &mut text) { self.text = Some(text); changed = true; }
         let title = text2();
         let mut title = [title.r(), title.g(), title.b()];
-        ui.horizontal(|ui| {
-            if ui.color_edit_button_srgb(&mut title).changed() {
-                TITLE.store(u32::from_be_bytes([0, title[0], title[1], title[2]]), Ordering::Relaxed);
-                changed = true;
-            }
-            ui.label(tr("Titles"));
-        });
+        if color_section(ui, "Titles", &mut title) {
+            TITLE.store(u32::from_be_bytes([0, title[0], title[1], title[2]]), Ordering::Relaxed);
+            changed = true;
+        }
         if ui.button(tr("Background (PNG)")).clicked() {
             if let Some(p) = rfd::FileDialog::new().add_filter("PNG", &["png"]).pick_file() {
                 self.background = Some(p.to_string_lossy().into_owned());

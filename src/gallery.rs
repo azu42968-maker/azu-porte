@@ -62,7 +62,7 @@ impl Gallery {
         let key = [seed, now].concat();
         let mut budget = 4;
         let (mut open, mut picked, mut removed) = (true, None, None);
-        egui::Window::new(tr("PreRenders")).open(&mut open).default_pos([10.0, 140.0]).default_size([580.0, 460.0]).show(ctx, |ui| {
+        crate::pop::window(ctx, "prerenders", &tr("PreRenders"), [580.0, 460.0], &mut open, |ui| {
             if self.items.is_empty() { ui.label(tr("Sin PreRenders todavía")); }
             egui::ScrollArea::vertical().show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {

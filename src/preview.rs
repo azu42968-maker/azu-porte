@@ -32,8 +32,8 @@ impl Preview {
         if name.starts_with("anim_") { return; }
         let colors: BTreeSet<u32> = svg.split('#').skip(1).filter_map(|p| u32::from_str_radix(p.get(..6)?, 16).ok()).collect();
         let (mut open, mut changed) = (true, false);
-        egui::Window::new(name.as_str()).id(egui::Id::new("manual")).open(&mut open).vscroll(true).show(ctx, |ui| {
-            for c in colors {
+        crate::pop::window(ctx, "manual", name, [300.0, 420.0], &mut open, |ui| { egui::ScrollArea::vertical().show(ui, |ui| {
+            for c in colors.iter().copied() {
                 let now = self.over.get(name).and_then(|m| m.get(&c)).copied().unwrap_or(c);
                 let [_, r, g, b] = now.to_be_bytes();
                 let mut rgb = [r, g, b];
@@ -46,7 +46,7 @@ impl Preview {
                 });
             }
             if ui.button(tr("Reset")).clicked() { changed |= self.over.remove(name).is_some(); }
-        });
+        }); });
         if changed { self.thumbs.remove(&i); self.rev += 1; }
         if !open { self.editing = None; }
     }
@@ -57,7 +57,8 @@ impl Preview {
         if self.key != p.key { self.thumbs.clear(); self.key = p.key.to_vec(); }
         let (mut open, mut clicked, mut budget) = (true, None, 4);
         let (title, id) = if self.export { ("Fast export", "fast-export") } else { ("Preview", "zip-preview") };
-        egui::Window::new(tr(title)).id(egui::Id::new(id)).open(&mut open).default_pos(if self.swf { [355.0, 500.0] } else { [10.0, 140.0] }).default_size(if self.swf { [900.0, 250.0] } else { [620.0, 460.0] }).show(ctx, |ui| {
+        let size = if self.swf { [900.0, 250.0] } else { [620.0, 460.0] };
+        crate::pop::window(ctx, id, &tr(title), size, &mut open, |ui| {
             ui.horizontal(|ui| {
                 ui.add(egui::TextEdit::singleline(&mut self.search).hint_text(tr("Search")));
                 let query = self.search.to_lowercase();
