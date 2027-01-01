@@ -159,6 +159,8 @@ Restored|Restaurado
 The game already had a SWF without colours; the old backup was not restored|El juego ya tenía un SWF sin colores; no se restauró la copia vieja
 No backup found|No hay copia de seguridad
 Show original|Ver original
+GitHub is busy, try again later|GitHub está ocupado, inténtalo más tarde
+Could not connect to GitHub|No se pudo conectar con GitHub
 Always on top|Siempre visible
 Feel lost? Check the tutorial|¿Te perdiste? Mira el tutorial
 Export GIF|Exportar GIF

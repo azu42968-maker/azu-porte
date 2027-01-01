@@ -1472,6 +1472,13 @@ impl eframe::App for App {
     }
 }
 
+/// Los fallos de red en palabras normales; el resto se muestra tal cual.
+fn friendly(e: String) -> String {
+    if !e.contains("https://") { e }
+    else if e.contains("status code 403") || e.contains("status code 429") { tr("GitHub is busy, try again later") }
+    else { tr("Could not connect to GitHub") }
+}
+
 fn main() -> eframe::Result {
     // modo sin ventana: reinstala solo si el juego reemplazó el mainmenu
     if std::env::args().any(|a| a == "--update") {
@@ -1490,7 +1497,7 @@ fn main() -> eframe::Result {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let msg = sync::run(&pcode::data_root())
-                .map_or_else(|e| e, |n| if n > 0 { format!("{n} PreRenders nuevos") } else { String::new() });
+                .map_or_else(friendly, |n| if n > 0 { format!("{n} PreRenders nuevos") } else { String::new() });
             let _ = tx.send(msg);
             ctx.request_repaint();
         });
@@ -1500,7 +1507,7 @@ fn main() -> eframe::Result {
             let msg = match updater::run() {
                 Ok(Some(v)) => format!("Versión {v} lista: reinicia la app"),
                 Ok(None) => String::new(),
-                Err(e) => e,
+                Err(e) => friendly(e),
             };
             let _ = up_tx.send(msg);
             ctx.request_repaint();

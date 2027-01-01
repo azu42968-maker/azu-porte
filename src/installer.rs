@@ -12,6 +12,15 @@ const AIR: &str = "BrawlhallaAir.swf";
 
 pub enum Change { Add(Box<History>, u64), Remove(String), AddTeam(Box<History>, String), RemoveTeam(String), Update }
 
+/// Carpetas que Epic anota en sus manifiestos, estén en el disco que estén.
+fn epic_games(manifests: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(manifests).into_iter().flatten().flatten()
+        .filter(|f| f.path().extension().is_some_and(|e| e == "item"))
+        .filter_map(|f| serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(f.path()).ok()?).ok())
+        .filter_map(|v| v["InstallLocation"].as_str().map(PathBuf::from))
+        .collect()
+}
+
 pub fn find_game() -> Option<PathBuf> {
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
     let mut libs: Vec<PathBuf> = if cfg!(windows) {
@@ -27,7 +36,11 @@ pub fn find_game() -> Option<PathBuf> {
         }));
     }
     let mut games: Vec<PathBuf> = libs.iter().map(|l| l.join("steamapps/common/Brawlhalla")).collect();
-    if cfg!(windows) { games.push(r"C:\Program Files\Epic Games\Brawlhalla".into()); }
+    if cfg!(windows) {
+        games.push(r"C:\Program Files\Epic Games\Brawlhalla".into());
+        let data = std::env::var_os("ProgramData").map(PathBuf::from).unwrap_or_else(|| r"C:\ProgramData".into());
+        games.extend(epic_games(&data.join(r"Epic\EpicGamesLauncher\Data\Manifests")));
+    }
     games.into_iter().find(|g| g.join(SWF).is_file())
 }
 
@@ -255,6 +268,16 @@ mod tests {
         insert_free(&mut map, "Soul Fire", json!(2));
         assert_eq!(map.len(), 2);
         assert_eq!(map["Soul Fire (2)"], 2);
+    }
+
+    #[test]
+    fn reads_epic_manifests() {
+        let dir = std::env::temp_dir().join(format!("azu-epic-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.item"), r#"{"InstallLocation":"D:\\Juegos\\Brawlhalla"}"#).unwrap();
+        std::fs::write(dir.join("roto.item"), "{").unwrap();
+        assert_eq!(epic_games(&dir), vec![PathBuf::from(r"D:\Juegos\Brawlhalla")]);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// Necesita los SWF reales en la carpeta de AZU_GAME.
